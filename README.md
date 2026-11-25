@@ -26,6 +26,8 @@ pip install git+https://github.com/OperantKit/contingency-dsl-py \
             git+https://github.com/OperantKit/operantkit-cli
 ```
 
+Without Python, the command `operant-rs` of [experiment-core-rs](https://github.com/OperantKit/experiment-core-rs#run-a-session-without-python) runs a schedule expression on the same virtual subject and writes the same log.
+
 No third-party library is needed. pip resolves the dependencies between them, and `pip check` reports nothing.
 
 ## Example

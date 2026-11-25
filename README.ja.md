@@ -26,6 +26,8 @@ pip install git+https://github.com/OperantKit/contingency-dsl-py \
             git+https://github.com/OperantKit/operantkit-cli
 ```
 
+Python を入れずに使うなら、[experiment-core-rs](https://github.com/OperantKit/experiment-core-rs/blob/main/README.ja.md#python-を入れずにセッションを走らせる) の `operant-rs` コマンドが、スケジュールの式を同じ仮想被験体で走らせ、同じ記録を書きます。
+
 外部のライブラリは要りません。依存は pip が解決するので、`pip check` は何も報告しません。
 
 ## 例
