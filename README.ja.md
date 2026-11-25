@@ -104,7 +104,7 @@ operant run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
     --output crf.okl --exit-reinforcers 20
 ```
 
-セッションの開始前に届いていた行は捨てます。セッションの時刻はパソコンが受け取った時刻で、機器の `ts` はログに書きません。ヘッダには `clock_type = "monotonic"`、`backend = "serial"`、`session_start` (開始時の時計の値。各イベントの時刻も同じ時計なので、開始からの時間はこれを引いて求めます) が入ります。機器ごとに要るセッション前後の命令 (開始・停止など) は送りません。
+セッションの開始前に届いていた行は捨てます。セッションの時刻はパソコンが受け取った時刻で、機器の `ts` は記録として `response` の `device_time` の列に書きます。ヘッダには `clock_type = "monotonic"`、`backend = "serial"`、`session_start` (開始時の時計の値。各イベントの時刻も同じ時計なので、開始からの時間はこれを引いて求めます) が入ります。機器ごとに要るセッション前後の命令 (開始・停止など) は送りません。
 
 これは `--decision host` (既定) の動き方で、随伴性はこのプロセスが判断し、ヘッダには `decision = "host"` が入ります。`--decision device` にすると、`--port` の機器が随伴性を判断します。コマンドは `load` と `start` を送って機器の事象を記録し、`--exit-reinforcers` (必須) の回数の強化子で止めます。ヘッダには `decision = "device"`、`clock_type = "device"`、`device_firmware`、`session_start` (`started` の時点の機器の `ts`) が入り、各行は機器の `ts` を持ちます。機器が判断できないスケジュール (複合スケジュールや、`@algorithm("fleshler-hoffman", seed=N)` の無い乱数のスケジュール) は、ログを作る前・`start` を送る前に終了コード 2 で断り、`--decision host` で走らせるよう案内します。`--backend virtual` と `--decision` を組んだときも終了コード 2 です。
 
@@ -112,6 +112,17 @@ operant run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
 operant run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
     --output crf.okl --exit-reinforcers 20 --decision device
 ```
+
+**機器との接続が切れたとき。** セッションの途中でポートが失敗すると、ログは `apparatus_disconnected` の 1 行で終わります。行には、失敗した操作 (`read` か `write`)、パソコンの時計、届いた最後の機器の時刻、ポートが出したエラーが入ります。`write` が失敗したときは、最後の強化子の命令が機器に届いていない可能性があります。`--decision device` では、行の時刻は届いた最後の機器の時刻です。機器はスケジュールを続けている可能性があり、切断の後に機器がしたことはログにありません。機器が `started` を返す前にポートが失敗したときは、ログを書きません。切断とみなすのは、ポートがエラーを出したときだけです。開いたまま何も送ってこないポートは、反応しない被験体と見分けが付かないので、`--max-duration` を付けてください。
+
+**終了コード。**
+
+| 終了コード | 意味 |
+|---|---|
+| `0` | 終了条件か `--max-duration` でセッションが終わった |
+| `1` | 処理されなかったエラー (Python の traceback) |
+| `2` | セッションの前に断った (不正な指定やスケジュール、開けないポート、機器が判断できないスケジュール) |
+| `3` | 機器のポートが失敗した。ログを書いたか、どこに書いたかは stderr に出る |
 
 ## セッションの予想 (`--dry-run`)
 

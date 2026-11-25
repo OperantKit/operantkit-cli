@@ -53,7 +53,7 @@ from experiment_core import (
     ResponseEvent,
     TimeLimitExit,
 )
-from experiment_io import drive
+from experiment_io import DeviceDisconnected, drive
 from experiment_io.device import (
     DECISIONS,
     DEVICE_CLOCK_TYPE,
@@ -62,6 +62,7 @@ from experiment_io.device import (
     device_schedule_from_spec,
     drive_device,
 )
+from experiment_io.hw import ResponseSample
 from experiment_io.hw.backends.serial import SerialOperandum, SerialReinforcer
 from experiment_io.hw.backends.virtual import (
     ManualClock,
@@ -71,7 +72,7 @@ from experiment_io.hw.backends.virtual import (
     VirtualOperandum,
     VirtualSubject,
 )
-from session_recorder import OklSink
+from session_recorder import APPARATUS_CODEBOOK, OklSink
 from session_runner import SessionConfig, SessionRunner, tee
 
 from . import crash
@@ -100,6 +101,10 @@ _REINFORCER_EXIT_MAX_STEPS = 1_000_000
 _SERIAL_MAX_STEPS = 2**62
 
 DEFAULT_BAUD = 115200
+
+# Exit statuses of ``operant run`` (0 = finished, 1 = unhandled error).
+EXIT_USAGE = 2
+EXIT_DISCONNECTED = 3
 
 
 class _RunParser(argparse.ArgumentParser):
@@ -326,12 +331,17 @@ def run_device(args: argparse.Namespace, port) -> int:
 
     Session time is the device clock: the header says ``clock_type =
     "device"``, ``session_start`` is the ``ts`` of ``started`` and every
-    line carries the device's ``ts``.
+    line carries the device's ``ts``. When the port fails, the log ends with
+    ``apparatus_disconnected`` at the last device time that arrived.
     """
     schedule = _device_schedule(args)
+    clock = _serial_clock()
     sink: list[OklSink] = []
+    last_device_time = 0.0  # set by on_start, with the sink
 
     def on_start(session_start: float, firmware: str | None) -> None:
+        nonlocal last_device_time
+        last_device_time = session_start
         okl = OklSink(args.output)
         okl.write_header(
             session_name=args.name,
@@ -344,12 +354,15 @@ def run_device(args: argparse.Namespace, port) -> int:
                 "device_firmware": str(firmware),
                 "reinforcer_duration_s": args.reinforcer_duration,
             },
+            codebook=APPARATUS_CODEBOOK,
         )
         sink.append(okl)
 
     def on_event(event: DeviceEvent) -> None:
+        nonlocal last_device_time
         if not sink:
             return
+        last_device_time = event.ts
         kinds = {
             "response": ResponseEvent,
             "reinforcer_start": ReinforcerStartEvent,
@@ -357,18 +370,56 @@ def run_device(args: argparse.Namespace, port) -> int:
         }
         sink[0].emit(kinds[event.kind](id=event.index, timestamp=event.ts, operandum=event.op))
 
-    drive_device(
-        lambda: port,
-        schedule,
-        reinforcers=args.exit_reinforcers,
-        reinforcer_duration=args.reinforcer_duration,
-        clock=_serial_clock(),
-        on_start=on_start,
-        on_event=on_event,
-        max_duration=args.max_duration if args.max_duration is not None else math.inf,
-        label=args.schedule,
-    )
+    try:
+        drive_device(
+            lambda: port,
+            schedule,
+            reinforcers=args.exit_reinforcers,
+            reinforcer_duration=args.reinforcer_duration,
+            clock=clock,
+            on_start=on_start,
+            on_event=on_event,
+            max_duration=args.max_duration if args.max_duration is not None else math.inf,
+            label=args.schedule,
+        )
+    except DeviceDisconnected as exc:
+        if not sink:  # lost while loading or starting
+            _report_disconnect(exc, None)
+            print(
+                "operant: if the device received the start command, "
+                "it may still be running the schedule on its own",
+                file=sys.stderr,
+            )
+            return EXIT_DISCONNECTED
+        sink[0].write_apparatus_disconnected(
+            timestamp=last_device_time,
+            operation=exc.operation,
+            host_time=clock(),
+            device_time=last_device_time,
+            cause=_cause(exc),
+        )
+        _report_disconnect(exc, args.output)
+        print(
+            "operant: the device may still be running the schedule on its own; "
+            "what it did after the disconnect is not in the log",
+            file=sys.stderr,
+        )
+        return EXIT_DISCONNECTED
     return 0
+
+
+def _cause(exc: DeviceDisconnected) -> str:
+    """Return the text of the error the port raised."""
+    return str(exc if exc.__cause__ is None else exc.__cause__)
+
+
+def _report_disconnect(exc: DeviceDisconnected, log: Path | None) -> None:
+    """Say on stderr that the device was lost and how far the log goes."""
+    print(f"operant: error: {exc}", file=sys.stderr)
+    if log is None:
+        print("operant: no log was written", file=sys.stderr)
+    else:
+        print(f"operant: the log is valid up to the disconnect: {log}", file=sys.stderr)
 
 
 def _open_serial(port: str, baud: int):
@@ -430,8 +481,10 @@ def _max_steps(args: argparse.Namespace, n_operanda: int) -> int:
 def run(args: argparse.Namespace, schedule, exit_condition, port=None) -> int:
     """Execute the ``run`` subcommand with already-validated inputs.
 
-    ``port`` is the opened serial port with ``--backend serial``.
+    ``port`` is the opened serial port with ``--backend serial``. When it
+    fails, the log ends with ``apparatus_disconnected``.
     """
+    codebook = None
     if port is None:
         clock: Callable[[], float] = ManualClock()
         operanda = _build_virtual_operanda(schedule, args, clock)
@@ -444,6 +497,7 @@ def run(args: argparse.Namespace, schedule, exit_condition, port=None) -> int:
         reinforcers = [SerialReinforcer(port, 0)]
         clock_type = "monotonic"
         metadata = {"dsl": args.schedule, "backend": "serial", "decision": "host"}
+        codebook = APPARATUS_CODEBOOK
         # Lines the device sent before the session belong to no session.
         reset = getattr(port, "reset_input_buffer", None)
         if callable(reset):
@@ -456,7 +510,13 @@ def run(args: argparse.Namespace, schedule, exit_condition, port=None) -> int:
         clock_type=clock_type,
         session_start=start,
         metadata=metadata,
+        codebook=codebook,
     )
+    last_device_time: float | None = None
+
+    def on_response(sample: ResponseSample, _now: float) -> None:
+        nonlocal last_device_time
+        last_device_time = sample.timestamp
 
     runner = SessionRunner(
         SessionConfig(
@@ -469,16 +529,29 @@ def run(args: argparse.Namespace, schedule, exit_condition, port=None) -> int:
         clock=clock,
     )
     runner.start(start_time=start)
-    drive(
-        runner,
-        operanda=operanda,
-        reinforcers=reinforcers,
-        clock=clock,
-        reinforcer_duration=args.reinforcer_duration,
-        max_duration=args.max_duration,
-        max_steps=_max_steps(args, len(operanda)),
-        poll_interval=args.poll_interval,
-    )
+    try:
+        drive(
+            runner,
+            operanda=operanda,
+            reinforcers=reinforcers,
+            clock=clock,
+            reinforcer_duration=args.reinforcer_duration,
+            max_duration=args.max_duration,
+            max_steps=_max_steps(args, len(operanda)),
+            poll_interval=args.poll_interval,
+            on_response=on_response,
+        )
+    except DeviceDisconnected as exc:
+        now = clock()
+        sink.write_apparatus_disconnected(
+            timestamp=now,
+            operation=exc.operation,
+            host_time=now,
+            device_time=last_device_time,
+            cause=_cause(exc),
+        )
+        _report_disconnect(exc, args.output)
+        return EXIT_DISCONNECTED
     return 0
 
 
@@ -564,26 +637,33 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         except (DslError, ScheduleConfigError, ValueError, OSError) as exc:
             print(f"{parser.prog}: error: {exc}", file=sys.stderr)
-            return 2
+            return EXIT_USAGE
         if args.dry_run:  # the virtual backend only, so no port is open
             summary = dry_run(args)
             print(format_summary(summary))
             return 2 if summary.finished == 0 else 0
+        status: int | None = None
         try:
             if args.decision == "device":
                 try:
-                    return run_device(args, port)
+                    status = run_device(args, port)
                 except DeviceUnsupportedError as exc:  # the device refused ``load``
                     print(f"{parser.prog}: error: {exc}", file=sys.stderr)
-                    return 2
-            return run(args, schedule, exit_condition, port)
+                    status = EXIT_USAGE
+            else:
+                status = run(args, schedule, exit_condition, port)
         finally:
             # ``drive`` closes the port when it returns; this covers a failure
             # before the loop starts (closing pyserial twice is harmless).
             if port is not None:
-                port.close()
+                try:
+                    port.close()
+                except OSError:
+                    if status != EXIT_DISCONNECTED:  # already reported
+                        raise
+        return status
     parser.error(f"unknown command: {args.command!r}")
-    return 2  # unreachable; argparse exits in error()
+    return EXIT_USAGE  # unreachable; argparse exits in error()
 
 
 if __name__ == "__main__":

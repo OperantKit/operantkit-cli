@@ -17,6 +17,7 @@ To embed a session in your own program (custom responders, hardware, live displa
 - With a seeded `@algorithm` and a fixed `--seed`, two runs write byte-identical logs.
 - The OKL v1 header records the session name, clock type, DSL source, and the column layout of each event type, so the log can be read without this package.
 - Invalid input (unparseable schedule, `--exit-reinforcers 0`, non-positive `--exit-time`) prints one `operant: error: ...` line, exits with status 2, and writes no log.
+- If the port to a serial device fails mid-session, the log ends with an `apparatus_disconnected` line and the command exits with status 3 (the README lists every exit status).
 
 ## Why not a 50-line hand-written session loop?
 

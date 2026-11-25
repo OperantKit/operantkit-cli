@@ -104,7 +104,7 @@ operant run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
     --output crf.okl --exit-reinforcers 20
 ```
 
-Lines that arrived before the session starts are discarded. Session times are the computer's receipt times; the device's `ts` is not written to the log. The header has `clock_type = "monotonic"`, `backend = "serial"`, and `session_start` (the clock reading at the start; event times are on the same clock, so subtract it for times from the session start). Commands that a particular device needs before or after a session (for example to start or stop it) are not sent.
+Lines that arrived before the session starts are discarded. Session times are the computer's receipt times; the device's `ts` is written in the `device_time` column of `response`, as a record only. The header has `clock_type = "monotonic"`, `backend = "serial"`, and `session_start` (the clock reading at the start; event times are on the same clock, so subtract it for times from the session start). Commands that a particular device needs before or after a session (for example to start or stop it) are not sent.
 
 This is `--decision host` (the default): this process decides the contingency, and the header says `decision = "host"`. With `--decision device`, the device on `--port` decides it: the command sends `load` and `start`, records the device's events, and stops after `--exit-reinforcers` reinforcers (required). The header then has `decision = "device"`, `clock_type = "device"`, `device_firmware`, and `session_start` = the device's `ts` at `started`; every line carries the device's `ts`. A schedule the device cannot decide (a compound schedule, or a random one without `@algorithm("fleshler-hoffman", seed=N)`) is refused with exit status 2 before the log is created and before `start` is sent; the message says to run it with `--decision host`. `--decision` with `--backend virtual` is also exit status 2.
 
@@ -112,6 +112,17 @@ This is `--decision host` (the default): this process decides the contingency, a
 operant run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
     --output crf.okl --exit-reinforcers 20 --decision device
 ```
+
+**When the device is lost.** If the port fails during a session, the log ends with one `apparatus_disconnected` line: what failed (`read` or `write`), the computer's clock, the last device time that arrived, and the error the port raised. After a failed `write`, the last reinforcer command may not have reached the device. With `--decision device` the line carries the last device time that arrived, and the device may still be running the schedule; what it did after the disconnect is not in the log. If the port fails before the device has answered `started`, no log is written. Only an error raised by the port counts: a port that stays open and silent looks like a subject that does not respond, so give `--max-duration`.
+
+**Exit status.**
+
+| Status | Meaning |
+|---|---|
+| `0` | The session ended by its exit condition or `--max-duration` |
+| `1` | Unhandled error (Python traceback) |
+| `2` | Refused before the session: an invalid option or schedule, a port that cannot be opened, or a schedule the device cannot decide |
+| `3` | The port to the device failed; stderr says whether a log was written and where |
 
 ## Previewing a session (`--dry-run`)
 
