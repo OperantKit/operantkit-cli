@@ -128,7 +128,7 @@ operant run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
 
 ## 開発
 
-このリポジトリを clone し、上の `--no-deps` のコマンドで他のパッケージを入れた後で:
+このリポジトリを clone し、「インストール」のコマンドで他のパッケージを入れた後で:
 
 ```bash
 pip install --no-deps -e .

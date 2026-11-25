@@ -128,7 +128,7 @@ If you are setting this command up for an AI coding assistant, see [AGENTS.md](A
 
 ## Development
 
-From a clone of this repository, after installing the other packages with the `--no-deps` command above:
+From a clone of this repository, after installing the other packages with the command under Installation:
 
 ```bash
 pip install --no-deps -e .
