@@ -75,6 +75,53 @@ jobs:
         # pyproject's addopts already has -q; a second -q would hide the summary line.
         run: python -m pytest
 
+  readme-install:
+    # The path a first-time reader takes: the README's own commands, in an empty
+    # directory, with the packages as they are on GitHub (no version overrides).
+    name: README installation and example
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Extract the bash blocks of the README
+        run: |
+          # readme_block HEADING: print the bash blocks under "## HEADING".
+          readme_block() {
+            awk -v heading="## $1" '
+              !block && /^## / { section = ($0 == heading); next }
+              section && !block && /^```bash$/ { block = 1; next }
+              block && /^```$/ { block = 0; next }
+              block
+            ' README.md
+          }
+          mkdir "$RUNNER_TEMP/readme"
+          readme_block Installation > "$RUNNER_TEMP/readme/install.sh"
+          readme_block Example > "$RUNNER_TEMP/readme/example.sh"
+          # A renamed heading must fail here instead of running an empty script.
+          grep -q '^pip install ' "$RUNNER_TEMP/readme/install.sh" \
+            || { echo "::error::README.md: no 'pip install' block under '## Installation'"; exit 1; }
+          grep -q '^operant run ' "$RUNNER_TEMP/readme/example.sh" \
+            || { echo "::error::README.md: no 'operant run' block under '## Example'"; exit 1; }
+
+      - name: Run the Installation block
+        working-directory: ${{ runner.temp }}/readme
+        run: bash -e install.sh
+
+      - name: operant --help
+        working-directory: ${{ runner.temp }}/readme
+        run: operant --help
+
+      - name: Run the Example block
+        working-directory: ${{ runner.temp }}/readme
+        run: bash -eo pipefail example.sh
+
   actionlint:
     name: actionlint
     runs-on: ubuntu-latest
