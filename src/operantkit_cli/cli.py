@@ -73,6 +73,8 @@ from experiment_io.hw.backends.virtual import (
 from session_recorder import OklSink
 from session_runner import SessionConfig, SessionRunner, tee
 
+from . import crash
+
 # Step cap used with --exit-reinforcers when --max-steps is not given. The
 # number of responses needed per reinforcer depends on the schedule, so no
 # bound follows from the exit condition; this stops a schedule that never
@@ -442,12 +444,19 @@ def run(args: argparse.Namespace, schedule, exit_condition, port=None) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Entry point used by the ``operant`` console script."""
+    """Entry point used by the ``operant`` console script.
+
+    Called without ``argv`` (the command line), an unhandled exception
+    writes a diagnostic bundle; called with ``argv`` (from Python), it only
+    propagates and ``sys.excepthook`` stays as it is.
+    """
+    if argv is None:
+        crash.install()
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command == "run":
         # Only invalid user input is reported as a one-line error; failures
-        # inside the session run propagate with their traceback.
+        # inside the session run propagate.
         try:
             schedule = _build_schedule(args.schedule)
             exit_condition = _build_exit(args)
