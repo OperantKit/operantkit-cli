@@ -46,6 +46,7 @@ from contingency_dsl.annotations.subjects.extension import SubjectsExtension
 from contingency_dsl.annotations.temporal.extension import TemporalExtension
 from contingency_dsl.extensions import ExtensionRegistry
 from experiment_core import (
+    InMemorySink,
     ReinforcementCountExit,
     ReinforcerEndEvent,
     ReinforcerStartEvent,
@@ -74,6 +75,16 @@ from session_recorder import OklSink
 from session_runner import SessionConfig, SessionRunner, tee
 
 from . import crash
+from .dry_run import (
+    DRY_RUN_REINFORCER_EXIT_MAX_STEPS as _DRY_RUN_REINFORCER_EXIT_MAX_STEPS,
+)
+from .dry_run import (
+    DryRunSummary,
+    RunResult,
+    format_summary,
+    result_from_reinforcer_times,
+    simulate,
+)
 
 # Step cap used with --exit-reinforcers when --max-steps is not given. The
 # number of responses needed per reinforcer depends on the schedule, so no
@@ -91,6 +102,16 @@ _SERIAL_MAX_STEPS = 2**62
 DEFAULT_BAUD = 115200
 
 
+class _RunParser(argparse.ArgumentParser):
+    """Parser of ``run``: ``--output`` is required unless ``--dry-run``."""
+
+    def parse_known_args(self, args=None, namespace=None):  # type: ignore[override]
+        parsed, rest = super().parse_known_args(args, namespace)
+        if getattr(parsed, "output", None) is None and not getattr(parsed, "dry_run", False):
+            self.error("the following arguments are required: --output")
+        return parsed, rest
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Construct the top-level argparse parser."""
     parser = argparse.ArgumentParser(
@@ -101,7 +122,7 @@ def build_parser() -> argparse.ArgumentParser:
             "or a device on a serial port."
         ),
     )
-    sub = parser.add_subparsers(dest="command", required=True)
+    sub = parser.add_subparsers(dest="command", required=True, parser_class=_RunParser)
 
     run = sub.add_parser(
         "run",
@@ -115,10 +136,26 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run.add_argument(
         "--output",
-        required=True,
+        default=None,
         type=Path,
         metavar="PATH",
-        help="OKL v1 output path (.txt; parents created on demand).",
+        help="OKL v1 output path (.txt; parents created on demand). "
+        "Required unless --dry-run, which writes nothing.",
+    )
+    run.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Do not run the session: run it N times (--dry-run-reps) against the "
+        "virtual subject and print the expected session length, reinforcers, "
+        "and inter-reinforcer interval. Touches no device and writes no file.",
+    )
+    run.add_argument(
+        "--dry-run-reps",
+        type=int,
+        default=20,
+        metavar="N",
+        help="Repetitions of --dry-run (default 20), with subject seeds "
+        "--seed, --seed + 1, ...",
     )
     run.add_argument(
         "--name",
@@ -383,6 +420,8 @@ def _max_steps(args: argparse.Namespace, n_operanda: int) -> int:
     if args.backend == "serial":
         return _SERIAL_MAX_STEPS
     if args.exit_reinforcers is not None:
+        if getattr(args, "dry_run", False):
+            return _DRY_RUN_REINFORCER_EXIT_MAX_STEPS
         return _REINFORCER_EXIT_MAX_STEPS
     mean = max(args.virtual_rate_hz, 0.0) * n_operanda * args.exit_time
     return 2 * math.ceil(mean + 10 * math.sqrt(mean) + 100)
@@ -443,6 +482,61 @@ def run(args: argparse.Namespace, schedule, exit_condition, port=None) -> int:
     return 0
 
 
+def _one_virtual_run(args: argparse.Namespace, seed: int) -> RunResult | None:
+    """Run one virtual session in memory; ``None`` if it hit the step cap.
+
+    The schedule is built afresh (it keeps state) and the subject gets
+    ``seed``; everything else is the path of ``run`` with the virtual
+    backend, with the events kept in memory instead of an OKL log.
+    """
+    schedule = _build_schedule(args.schedule)
+    clock = ManualClock()
+    seeded = argparse.Namespace(**{**vars(args), "seed": seed})
+    operanda = _build_virtual_operanda(schedule, seeded, clock)
+    sink = InMemorySink()
+    runner = SessionRunner(
+        SessionConfig(name=args.name, schedule=schedule, exit_condition=_build_exit(args)),
+        sink=sink,
+        clock=clock,
+    )
+    start = clock()
+    runner.start(start_time=start)
+    try:
+        drive(
+            runner,
+            operanda=operanda,
+            reinforcers=[RecordingReinforcer(operandum_index=i) for i in range(len(operanda))],
+            clock=clock,
+            reinforcer_duration=args.reinforcer_duration,
+            max_duration=args.max_duration,
+            max_steps=_max_steps(args, len(operanda)),
+            poll_interval=args.poll_interval,
+        )
+    except RuntimeError as exc:
+        if "did not finish" not in str(exc):
+            raise
+        return None
+    times = [e.timestamp for e in sink.events if isinstance(e, ReinforcerStartEvent)]
+    return result_from_reinforcer_times(clock() - start, times)
+
+
+def dry_run(args: argparse.Namespace) -> DryRunSummary:
+    """Run ``args.dry_run_reps`` virtual sessions and summarize them."""
+    return simulate(
+        lambda seed: _one_virtual_run(args, seed),
+        reps=args.dry_run_reps,
+        first_seed=args.seed,
+        rate_hz=args.virtual_rate_hz,
+    )
+
+
+def _check_dry_run(args: argparse.Namespace) -> None:
+    if args.backend != "virtual":
+        raise ValueError("--dry-run runs the virtual subject only; drop --backend serial")
+    if args.dry_run_reps < 1:
+        raise ValueError("--dry-run-reps must be >= 1")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point used by the ``operant`` console script.
 
@@ -460,6 +554,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             schedule = _build_schedule(args.schedule)
             exit_condition = _build_exit(args)
+            if args.dry_run:
+                _check_dry_run(args)
             _check_backend(args, schedule)
             port = (
                 _open_serial(args.port, args.baud or DEFAULT_BAUD)
@@ -469,6 +565,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         except (DslError, ScheduleConfigError, ValueError, OSError) as exc:
             print(f"{parser.prog}: error: {exc}", file=sys.stderr)
             return 2
+        if args.dry_run:  # the virtual backend only, so no port is open
+            summary = dry_run(args)
+            print(format_summary(summary))
+            return 2 if summary.finished == 0 else 0
         try:
             if args.decision == "device":
                 try:
