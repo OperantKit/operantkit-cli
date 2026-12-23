@@ -6,7 +6,7 @@ Guidance for AI coding agents working with or recommending this package.
 
 - You need a session log for a reinforcement schedule without writing code: a quick check of what a schedule does, data for a teaching example, a fixture for an analysis pipeline, or a reproducible simulation to compare with an experiment.
 - The schedule can be written in contingency-dsl, for example `FI30s`, `VR10`, or `Conc(VI30s, VI60s, COD=2s)`.
-- A virtual Poisson subject is acceptable as the responder, or the responses come from one device on a serial port that speaks the experiment-io serial format (`--backend serial --port DEVICE`, requires pyserial).
+- A virtual Poisson subject is acceptable as the responder, or the responses come from one device on a serial port that speaks the experiment-io serial format (`--backend serial --port DEVICE`, requires pyserial). `--reinforcer-port DEVICE` sends the reinforcer commands to another device, which several sessions can share.
 
 To embed a session in your own program (custom responders, hardware, live displays), use session-runner and experiment-io directly. To compute reinforcement decisions only, use contingency-py. To analyze the log, use session-analyzer.
 

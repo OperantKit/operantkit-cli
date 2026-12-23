@@ -72,8 +72,10 @@ To plot or analyze the log, use [session-analyzer](https://github.com/OperantKit
 | `--exit-time SECONDS` | | Stop after SECONDS of session time |
 | `--name NAME` | `session` | Session name written in the header |
 | `--backend NAME` | `virtual` | `virtual` (simulated subject) or `serial` (a device on a serial port) |
-| `--port DEVICE` | none | Serial port, for example `/dev/cu.usbmodem1` or `COM3` (`--backend serial` only) |
+| `--port DEVICE` | none | Serial port, for example `/dev/cu.usbmodem1` or `COM3`, or a pyserial URL (`--backend serial` only) |
 | `--baud N` | `115200` | Baud rate of the serial port (`--backend serial` only) |
+| `--reinforcer-port DEVICE` | same as `--port` | Port or pyserial URL that gets the reinforcer commands (`--backend serial` only; see "Two subjects, one feeder") |
+| `--reinforcer-baud N` | same as `--baud` | Baud rate of `--reinforcer-port` |
 | `--virtual-rate-hz HZ` | `1.0` | Response rate of the virtual subject (responses per second) |
 | `--seed N` | `0` | Seed of the virtual subject's responding |
 | `--reinforcer-duration SEC` | `0.5` | How long each reinforcer delivery lasts |
@@ -113,7 +115,26 @@ operant run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
     --output crf.okl --exit-reinforcers 20 --decision device
 ```
 
-**When the device is lost.** If the port fails during a session, the log ends with one `apparatus_disconnected` line: what failed (`read` or `write`), the computer's clock, the last device time that arrived, and the error the port raised. After a failed `write`, the last reinforcer command may not have reached the device. With `--decision device` the line carries the last device time that arrived, and the device may still be running the schedule; what it did after the disconnect is not in the log. If the port fails before the device has answered `started`, no log is written. Only an error raised by the port counts: a port that stays open and silent looks like a subject that does not respond, so give `--max-duration`.
+**Two subjects, one feeder.** `--reinforcer-port DEVICE` sends the reinforcer commands to another device than the one the responses come from. Several sessions can name the same feeder, so two subjects can respond on two devices, each on its own schedule, and be fed by one:
+
+```bash
+operant run --backend serial --port /dev/cu.lever1 --reinforcer-port /dev/cu.feeder \
+    --schedule "VI30s" --output subject1.okl --exit-time 1800 &
+operant run --backend serial --port /dev/cu.lever2 --reinforcer-port /dev/cu.feeder \
+    --schedule "FR10" --output subject2.okl --exit-time 1800 &
+wait
+```
+
+- **Each log holds its own session only.** The food that the other session's commands delivered is not in the log, although both subjects may have had access to it. Keep the logs of the sessions together; their times are on the same clock when they ran on the same computer. The header says `reinforcer_port`.
+- **The contingencies are independent.** Neither session knows the other's responses, so "food when both respond" cannot be written this way. A session does not pause while the other's reinforcer is out.
+- **Overlapping commands are the feeder's to handle.** Every command is sent, also when two arrive almost together. Whether that gives two deliveries, one longer one, or one is decided by the feeder; try it before an experiment.
+- **The port is only written to.** Lines the feeder sends are not used. Opening a serial port discards the lines waiting on it, so if the feeder is also the response device of another session, start both sessions before the subjects respond. Give every session the same rate for a shared serial port (`--reinforcer-baud`, by default that of `--baud`).
+- **On the network.** Both port options also take a [pyserial URL](https://pyserial.readthedocs.io/en/latest/url_handlers.html), for example `--reinforcer-port socket://feeder.local:7000`. On Windows, pyserial opens a serial port for one program at a time, so sharing needs this: a feeder, or a bridge in front of it, that accepts one connection per session and keeps both directions of it open; one that closes its sending side counts as lost.
+- **Boards that restart when their port is opened.** Opening a serial port raises its DTR line, and boards such as the Arduino Uno restart on that; commands sent while the board starts are lost. On Linux the line stays up while any program has the port open, so a second session should not restart the feeder. This was read in the source of pyserial and Linux, not tried with a real board. If your feeder restarts, disable its [auto-reset](https://playground.arduino.cc/Main/DisablingAutoResetOnSerialConnection/) (for the Uno, a 10 µF capacitor between RESET and GND) or connect it over the network.
+
+`--reinforcer-port` with `--decision device` is refused with exit status 2, because there the device on `--port` delivers the reinforcers itself.
+
+**When the device is lost.** If the port fails during a session, the log ends with one `apparatus_disconnected` line: what failed (`read` or `write`), the computer's clock, the last device time that arrived, and the error the port raised. After a failed `write`, the last reinforcer command may not have reached the device. With `--reinforcer-port`, `read` means the response device and `write` the feeder; a lost feeder is noticed at the next reinforcer command, not before. A network feeder that vanishes without closing its connection (power or cable lost) is noticed only when the operating system gives up on it; until then the log shows deliveries that did not happen. With `--decision device` the line carries the last device time that arrived, and the device may still be running the schedule; what it did after the disconnect is not in the log. If the port fails before the device has answered `started`, no log is written. Only an error raised by the port counts: a port that stays open and silent looks like a subject that does not respond, so give `--max-duration`.
 
 **Exit status.**
 

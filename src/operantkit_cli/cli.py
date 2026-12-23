@@ -23,6 +23,9 @@ Run CRF against a device on a serial port until 20 reinforcers::
 
     operant run --backend serial --port /dev/cu.usbmodem1 \\
         --schedule "CRF" --output crf.okl --exit-reinforcers 20
+
+``--reinforcer-port`` sends the reinforcer commands to another device, which
+other sessions may be sending to at the same time.
 """
 
 from __future__ import annotations
@@ -86,6 +89,7 @@ from .dry_run import (
     result_from_reinforcer_times,
     simulate,
 )
+from .reinforcer_port import ReinforcerPort
 
 # Step cap used with --exit-reinforcers when --max-steps is not given. The
 # number of responses needed per reinforcer depends on the schedule, so no
@@ -193,14 +197,28 @@ def build_parser() -> argparse.ArgumentParser:
         "--port",
         default=None,
         metavar="DEVICE",
-        help="Serial port of the device, e.g. /dev/cu.usbmodem1 or COM3 "
-        "(--backend serial only).",
+        help="Serial port of the device, e.g. /dev/cu.usbmodem1 or COM3, or a "
+        "pyserial URL such as socket://HOST:PORT (--backend serial only).",
     )
     run.add_argument(
         "--baud",
         type=int,
         default=None,
         help=f"Baud rate of the serial port (--backend serial only; default {DEFAULT_BAUD}).",
+    )
+    run.add_argument(
+        "--reinforcer-port",
+        default=None,
+        metavar="DEVICE",
+        help="Send the reinforcer commands to this port or pyserial URL instead of "
+        "--port. It is only written to, so several sessions can share one feeder "
+        "(--backend serial with --decision host only).",
+    )
+    run.add_argument(
+        "--reinforcer-baud",
+        type=int,
+        default=None,
+        help="Baud rate of --reinforcer-port (default: that of --port).",
     )
     run.add_argument(
         "--virtual-rate-hz",
@@ -291,6 +309,8 @@ def _check_backend(args: argparse.Namespace, schedule) -> None:
         for flag, value in (
             ("--port", args.port),
             ("--baud", args.baud),
+            ("--reinforcer-port", args.reinforcer_port),
+            ("--reinforcer-baud", args.reinforcer_baud),
             ("--decision", args.decision),
         ):
             if value is not None:
@@ -298,7 +318,20 @@ def _check_backend(args: argparse.Namespace, schedule) -> None:
         return
     if args.port is None:
         raise ValueError("--backend serial requires --port")
+    if args.reinforcer_baud is not None and args.reinforcer_port is None:
+        raise ValueError("--reinforcer-baud requires --reinforcer-port")
+    if args.reinforcer_port == args.port and args.reinforcer_baud not in (
+        None,
+        args.baud or DEFAULT_BAUD,
+    ):
+        raise ValueError("--port and --reinforcer-port are the same port: give one baud rate")
     if args.decision == "device":
+        if args.reinforcer_port is not None:
+            raise ValueError(
+                "--reinforcer-port cannot be used with --decision device: the device on "
+                "--port delivers the reinforcers itself and this process sends no "
+                "reinforcer command; run it with --decision host"
+            )
         _device_schedule(args)  # refuses before the port is opened
         return
     if isinstance(schedule, Concurrent):
@@ -423,7 +456,7 @@ def _report_disconnect(exc: DeviceDisconnected, log: Path | None) -> None:
 
 
 def _open_serial(port: str, baud: int):
-    """Open ``port`` with pyserial for non-blocking reads."""
+    """Open ``port``, a device name or a pyserial URL, for non-blocking reads."""
     try:
         import serial
     except ImportError as exc:
@@ -431,7 +464,39 @@ def _open_serial(port: str, baud: int):
             "--backend serial requires pyserial; install it with "
             '`pip install pyserial` (or `pip install "operantkit-cli[serial]"`)'
         ) from exc
-    return serial.Serial(port, baud, timeout=0)
+    return serial.serial_for_url(port, baud, timeout=0)
+
+
+def _open_ports(args: argparse.Namespace) -> tuple:
+    """Open ``--port`` and, if it is another one, ``--reinforcer-port``.
+
+    Returns ``(port, reinforcer_port)``; the second is ``None`` when the
+    reinforcer commands go to ``--port``.
+    """
+    baud = args.baud or DEFAULT_BAUD
+    port = _open_serial(args.port, baud)
+    if args.reinforcer_port in (None, args.port):
+        return port, None
+    try:
+        opened = _open_serial(args.reinforcer_port, args.reinforcer_baud or baud)
+    except BaseException:
+        port.close()
+        raise
+    return port, ReinforcerPort(opened, args.reinforcer_port)
+
+
+def _close_ports(ports: Sequence, *, ignore_errors: bool) -> None:
+    """Close every port, then raise the first ``OSError`` unless ignored."""
+    errors = []
+    for port in ports:
+        if port is None:
+            continue
+        try:
+            port.close()
+        except OSError as exc:
+            errors.append(exc)
+    if errors and not ignore_errors:
+        raise errors[0]
 
 
 def _serial_clock() -> Callable[[], float]:
@@ -478,11 +543,14 @@ def _max_steps(args: argparse.Namespace, n_operanda: int) -> int:
     return 2 * math.ceil(mean + 10 * math.sqrt(mean) + 100)
 
 
-def run(args: argparse.Namespace, schedule, exit_condition, port=None) -> int:
+def run(
+    args: argparse.Namespace, schedule, exit_condition, port=None, reinforcer_port=None
+) -> int:
     """Execute the ``run`` subcommand with already-validated inputs.
 
-    ``port`` is the opened serial port with ``--backend serial``. When it
-    fails, the log ends with ``apparatus_disconnected``.
+    ``port`` is the opened serial port with ``--backend serial``, and
+    ``reinforcer_port`` the one for the reinforcer commands when it is not
+    ``port``. When either fails, the log ends with ``apparatus_disconnected``.
     """
     codebook = None
     if port is None:
@@ -494,9 +562,11 @@ def run(args: argparse.Namespace, schedule, exit_condition, port=None) -> int:
     else:
         clock = _serial_clock()
         operanda = [SerialOperandum(port, 0)]
-        reinforcers = [SerialReinforcer(port, 0)]
+        reinforcers = [SerialReinforcer(port if reinforcer_port is None else reinforcer_port, 0)]
         clock_type = "monotonic"
         metadata = {"dsl": args.schedule, "backend": "serial", "decision": "host"}
+        if reinforcer_port is not None:
+            metadata["reinforcer_port"] = args.reinforcer_port
         codebook = APPARATUS_CODEBOOK
         # Lines the device sent before the session belong to no session.
         reset = getattr(port, "reset_input_buffer", None)
@@ -551,6 +621,8 @@ def run(args: argparse.Namespace, schedule, exit_condition, port=None) -> int:
             cause=_cause(exc),
         )
         _report_disconnect(exc, args.output)
+        if reinforcer_port is not None and exc.operation == "write":
+            print(f"operant: reinforcer port: {args.reinforcer_port}", file=sys.stderr)
         return EXIT_DISCONNECTED
     return 0
 
@@ -630,10 +702,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.dry_run:
                 _check_dry_run(args)
             _check_backend(args, schedule)
-            port = (
-                _open_serial(args.port, args.baud or DEFAULT_BAUD)
-                if args.backend == "serial"
-                else None
+            port, reinforcer_port = (
+                _open_ports(args) if args.backend == "serial" else (None, None)
             )
         except (DslError, ScheduleConfigError, ValueError, OSError) as exc:
             print(f"{parser.prog}: error: {exc}", file=sys.stderr)
@@ -651,16 +721,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                     print(f"{parser.prog}: error: {exc}", file=sys.stderr)
                     status = EXIT_USAGE
             else:
-                status = run(args, schedule, exit_condition, port)
+                status = run(args, schedule, exit_condition, port, reinforcer_port)
         finally:
-            # ``drive`` closes the port when it returns; this covers a failure
+            # ``drive`` closes the ports when it returns; this covers a failure
             # before the loop starts (closing pyserial twice is harmless).
-            if port is not None:
-                try:
-                    port.close()
-                except OSError:
-                    if status != EXIT_DISCONNECTED:  # already reported
-                        raise
+            _close_ports(
+                (port, reinforcer_port),
+                ignore_errors=status == EXIT_DISCONNECTED,  # already reported
+            )
         return status
     parser.error(f"unknown command: {args.command!r}")
     return EXIT_USAGE  # unreachable; argparse exits in error()

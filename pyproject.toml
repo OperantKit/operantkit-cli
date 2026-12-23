@@ -43,10 +43,12 @@ serial = [
 test = [
     "pytest>=8",
     "pytest-cov",
+    "pyserial>=3.5",
 ]
 dev = [
     "pytest>=8",
     "pytest-cov",
+    "pyserial>=3.5",
     "ruff",
     "black",
 ]

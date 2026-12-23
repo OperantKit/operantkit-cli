@@ -72,8 +72,10 @@ tail -n 1 fi30.okl
 | `--exit-time SECONDS` | | セッション時間 SECONDS 秒で停止 |
 | `--name NAME` | `session` | ヘッダに書くセッション名 |
 | `--backend NAME` | `virtual` | `virtual` (仮想被験体) か `serial` (シリアルポートの機器) |
-| `--port DEVICE` | なし | シリアルポート (例: `/dev/cu.usbmodem1`、`COM3`。`--backend serial` のときだけ) |
+| `--port DEVICE` | なし | シリアルポート (例: `/dev/cu.usbmodem1`、`COM3`) か pyserial の URL (`--backend serial` のときだけ) |
 | `--baud N` | `115200` | シリアルポートのボーレート (`--backend serial` のときだけ) |
+| `--reinforcer-port DEVICE` | `--port` と同じ | 強化子の命令を送るポートか pyserial の URL (`--backend serial` のときだけ。「被験体 2 匹で給餌器 1 台」を参照) |
+| `--reinforcer-baud N` | `--baud` と同じ | `--reinforcer-port` のボーレート |
 | `--virtual-rate-hz HZ` | `1.0` | 仮想被験体の反応率 (毎秒の反応数) |
 | `--seed N` | `0` | 仮想被験体の反応の seed |
 | `--reinforcer-duration SEC` | `0.5` | 強化子 1 回の提示時間 |
@@ -113,7 +115,26 @@ operant run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
     --output crf.okl --exit-reinforcers 20 --decision device
 ```
 
-**機器との接続が切れたとき。** セッションの途中でポートが失敗すると、ログは `apparatus_disconnected` の 1 行で終わります。行には、失敗した操作 (`read` か `write`)、パソコンの時計、届いた最後の機器の時刻、ポートが出したエラーが入ります。`write` が失敗したときは、最後の強化子の命令が機器に届いていない可能性があります。`--decision device` では、行の時刻は届いた最後の機器の時刻です。機器はスケジュールを続けている可能性があり、切断の後に機器がしたことはログにありません。機器が `started` を返す前にポートが失敗したときは、ログを書きません。切断とみなすのは、ポートがエラーを出したときだけです。開いたまま何も送ってこないポートは、反応しない被験体と見分けが付かないので、`--max-duration` を付けてください。
+**被験体 2 匹で給餌器 1 台。** `--reinforcer-port DEVICE` を付けると、強化子の命令を、反応を受け取る機器とは別の機器に送ります。複数のセッションが同じ給餌器を指定できるので、2 匹が別々の機器で、それぞれのスケジュールで反応し、同じ 1 台から餌を受け取る実験ができます:
+
+```bash
+operant run --backend serial --port /dev/cu.lever1 --reinforcer-port /dev/cu.feeder \
+    --schedule "VI30s" --output subject1.okl --exit-time 1800 &
+operant run --backend serial --port /dev/cu.lever2 --reinforcer-port /dev/cu.feeder \
+    --schedule "FR10" --output subject2.okl --exit-time 1800 &
+wait
+```
+
+- **ログに入るのは、そのセッションの分だけです。** もう一方のセッションの命令で出た餌は、両方の被験体が食べられる場所に出たとしても、ログに入りません。両方のセッションのログを一緒に保管してください。同じパソコンで走らせたログの時刻は、同じ時計の値です。ヘッダには `reinforcer_port` が入ります。
+- **随伴性は互いに独立です。** どちらのセッションも相手の反応を知らないので、「両方が反応したら餌」はこの方法では書けません。相手の強化子が出ている間も、セッションは止まりません。
+- **重なった命令の扱いは給餌器が決めます。** 2 つの命令がほぼ同時になっても、すべて送ります。2 回出るか、長く 1 回出るか、1 回だけ出るかは給餌器しだいなので、実験の前に試してください。
+- **このポートには書くだけです。** 給餌器が送ってくる行は使いません。シリアルポートを開くと、そこで待っていた行は捨てられます。給餌器が別のセッションの反応の機器を兼ねるときは、被験体が反応を始める前に両方のセッションを開始してください。シリアルポートを共有するときは、すべてのセッションで同じボーレートにしてください (`--reinforcer-baud`。既定は `--baud` と同じ)。
+- **ネットワークの給餌器。** 2 つのポートの指定には [pyserial の URL](https://pyserial.readthedocs.io/en/latest/url_handlers.html) も使えます (例: `--reinforcer-port socket://feeder.local:7000`)。Windows では、pyserial が開いたシリアルポートを同時に使えるプログラムは 1 つだけなので、共有にはこの方法が要ります。給餌器か、その手前の中継器が、セッションごとの接続を受け付け、送信と受信の両方向を開いたままにする必要があります。送信側だけを閉じた相手は、切断として扱います。
+- **ポートを開くと再起動する基板。** シリアルポートを開くと DTR の線が上がり、Arduino Uno などの基板はこれで再起動します。起動中に送った命令は失われます。Linux では、どれかのプログラムがポートを開いている間は線が上がったままなので、2 つ目のセッションが給餌器を再起動させることはないはずです。これは pyserial と Linux のソースを読んで確かめたことで、実物の基板では試していません。給餌器が再起動するときは、[自動リセット](https://playground.arduino.cc/Main/DisablingAutoResetOnSerialConnection/)を無効にする (Uno では RESET と GND の間に 10 µF のコンデンサを入れる) か、ネットワークでつないでください。
+
+`--reinforcer-port` と `--decision device` を組むと、終了コード 2 で断ります。`--decision device` では、`--port` の機器が自分で強化子を出すためです。
+
+**機器との接続が切れたとき。** セッションの途中でポートが失敗すると、ログは `apparatus_disconnected` の 1 行で終わります。行には、失敗した操作 (`read` か `write`)、パソコンの時計、届いた最後の機器の時刻、ポートが出したエラーが入ります。`write` が失敗したときは、最後の強化子の命令が機器に届いていない可能性があります。`--reinforcer-port` を付けたときは、`read` が反応の機器、`write` が給餌器の失敗です。給餌器の切断に気づくのは、次の強化子の命令を送るときです。ネットワークの給餌器が、電源断や断線で接続を閉じずに消えたときは、OS が接続をあきらめるまで気づけません。その間のログには、実際には出ていない強化子が残ります。`--decision device` では、行の時刻は届いた最後の機器の時刻です。機器はスケジュールを続けている可能性があり、切断の後に機器がしたことはログにありません。機器が `started` を返す前にポートが失敗したときは、ログを書きません。切断とみなすのは、ポートがエラーを出したときだけです。開いたまま何も送ってこないポートは、反応しない被験体と見分けが付かないので、`--max-duration` を付けてください。
 
 **終了コード。**
 
