@@ -64,7 +64,7 @@ def ports(monkeypatch: pytest.MonkeyPatch) -> dict:
     clock.advance(CLOCK_START)
     state: dict = {"lever": FakeSerial(clock), "feeder": FakeFeeder(clock), "opened": []}
 
-    def open_fake(port: str, baud: int) -> FakeSerial:
+    def open_fake(port: str, baud: int, **_: object) -> FakeSerial:
         state["opened"].append((port, baud))
         found = state["lever"] if port == LEVER else state["feeder"]
         if isinstance(found, Exception):

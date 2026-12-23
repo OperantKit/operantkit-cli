@@ -60,7 +60,7 @@ To plot or analyze the log, use [session-analyzer](https://github.com/OperantKit
 
 ## Usage
 
-`operant` has one subcommand, `run`. `--schedule` accepts any [contingency-dsl](https://github.com/OperantKit/contingency-dsl) expression that [contingency-py](https://github.com/OperantKit/contingency-py) can run, for example `"FR3"`, `"VI60s"`, or `"Conc(VI30s, VI60s, COD=2s)"` (COD: changeover delay). Give exactly one of `--exit-reinforcers` and `--exit-time`. `python -m operantkit_cli run ...` is the same command.
+`operant` has two subcommands: `run` runs one session, and `run-boxes` runs one per operant box (see [Several boxes at once](#several-boxes-at-once-run-boxes)). For `run`, `--schedule` accepts any [contingency-dsl](https://github.com/OperantKit/contingency-dsl) expression that [contingency-py](https://github.com/OperantKit/contingency-py) can run, for example `"FR3"`, `"VI60s"`, or `"Conc(VI30s, VI60s, COD=2s)"` (COD: changeover delay). Give exactly one of `--exit-reinforcers` and `--exit-time`. `python -m operantkit_cli run ...` is the same command.
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -71,9 +71,12 @@ To plot or analyze the log, use [session-analyzer](https://github.com/OperantKit
 | `--exit-reinforcers N` | one of these two is required | Stop after N reinforcers |
 | `--exit-time SECONDS` | | Stop after SECONDS of session time |
 | `--name NAME` | `session` | Session name written in the header |
+| `--subject ID` | none | Subject, written in the header as `subject_id` |
+| `--box NAME` | none | Name of the operant box, written in the header under `# meta:` as `box` |
 | `--backend NAME` | `virtual` | `virtual` (simulated subject) or `serial` (a device on a serial port) |
 | `--port DEVICE` | none | Serial port, for example `/dev/cu.usbmodem1` or `COM3`, or a pyserial URL (`--backend serial` only) |
 | `--baud N` | `115200` | Baud rate of the serial port (`--backend serial` only) |
+| `--share-port` | off | Run even if another program is reading `--port` (`--backend serial` only; see "One reader per port") |
 | `--reinforcer-port DEVICE` | same as `--port` | Port or pyserial URL that gets the reinforcer commands (`--backend serial` only; see "Two subjects, one feeder") |
 | `--reinforcer-baud N` | same as `--baud` | Baud rate of `--reinforcer-port` |
 | `--virtual-rate-hz HZ` | `1.0` | Response rate of the virtual subject (responses per second) |
@@ -115,6 +118,8 @@ operant run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
     --output crf.okl --exit-reinforcers 20 --decision device
 ```
 
+**One reader per port.** Two programs that read responses from the same port each get only part of them. `operant run` therefore refuses, with exit status 2, a `--port` that another `operant run` is reading. If you need it anyway, `--share-port` runs the session, and the header says `shared_port = true`; the log of the session that was there first does not. Sending reinforcer commands to a port that another session reads is not affected. A program that does not lock the port, such as a serial monitor, is not noticed. On Windows a serial port opens for one program at a time, whatever the options.
+
 **Two subjects, one feeder.** `--reinforcer-port DEVICE` sends the reinforcer commands to another device than the one the responses come from. Several sessions can name the same feeder, so two subjects can respond on two devices, each on its own schedule, and be fed by one:
 
 ```bash
@@ -144,6 +149,60 @@ wait
 | `1` | Unhandled error (Python traceback) |
 | `2` | Refused before the session: an invalid option or schedule, a port that cannot be opened, or a schedule the device cannot decide |
 | `3` | The port to the device failed; stderr says whether a log was written and where |
+
+## Several boxes at once (`run-boxes`)
+
+`operant run-boxes TABLE` runs one session per operant box, all at once, from a table that says which subject is in which box. The table is a [TOML](https://toml.io) file. For example, `boxes.toml`:
+
+```toml
+[defaults]                        # for every box that does not say otherwise
+schedule = "VI30s"
+exit_time = 1800
+reinforcer_duration = 3.0
+
+[[box]]
+name = "box1"
+subject = "R01"
+port = "/dev/cu.usbmodem1"
+output = "day01/R01.okl"
+
+[[box]]
+name = "box2"
+subject = "R02"
+port = "/dev/cu.usbmodem2"
+output = "day01/R02.okl"
+schedule = "FR10"                 # this box only
+```
+
+```bash
+operant run-boxes boxes.toml
+# 09:30:02	box1	R01	running	pid 4101, log day01/R01.okl
+# 09:30:02	box2	R02	running	pid 4102, log day01/R02.okl
+# 10:00:02	box1	R01	finished	log day01/R01.okl
+# 10:00:02	box2	R02	finished	log day01/R02.okl
+```
+
+To try it without a device, replace each `port` line with `backend = "virtual"`.
+
+| Key | Meaning |
+|---|---|
+| `name`, `subject`, `output` | Required in every `[[box]]`. Written in the log as `box` (under `# meta:`) and `subject_id`; `output` is the log |
+| `schedule` or `schedule_file` | The contingency-dsl expression, or a text file that contains it |
+| `port` or `backend` | `port` alone means `backend = "serial"`; with neither, the subject is virtual |
+| `share_port` | `true` to let several boxes read the same `port` (see below) |
+| `session_name` | `--name` of `operant run` |
+| `baud`, `reinforcer_port`, `reinforcer_baud`, `decision`, `exit_reinforcers`, `exit_time`, `reinforcer_duration`, `max_duration`, `max_steps`, `poll_interval`, `virtual_rate_hz`, `seed` | The option of `operant run` with the same name |
+
+`[defaults]` takes every key except `name`, `subject`, and `output`. Paths are relative to the directory of the table.
+
+- **All or none at the start.** Every box is checked, and its ports are opened, before any session starts. If one box is wrong, no box starts and no log is written; stderr names every wrong box. (A device with `decision = "device"` can still refuse its schedule after the start; that box then ends with `error`.) An `output` that exists already is refused, so give new paths for each day.
+- **Independent afterwards.** Each box is an `operant run` process of its own. A box that is lost or fails does not stop the others, and the boxes go on to their end if `run-boxes` itself is killed or its terminal is closed. The sessions start one after the other without waiting, but not at the same instant; each log has its own `session_start`.
+- **States.** One tab-separated line per change: time, box, subject, state, details. The states are `running`, `finished`, `disconnected` (the port failed), `error`, and `interrupted`. What a failed box said goes to stderr with its name.
+- **Stopping.** Ctrl-C ends every box, and their logs stop where they were. To end one box only, use `kill -INT` with its `pid`.
+- **One feeder for several boxes.** Give them the same `reinforcer_port`, at one baud rate (see "Two subjects, one feeder").
+- **Exit status.** `0`: every box finished. `2`: no box was started. `3`: every box that did not finish was `disconnected`. `1`: a box ended with an error. `130`: Ctrl-C.
+
+A box that is not in the table can still be run by hand with `operant run` at the same time.
 
 ## Previewing a session (`--dry-run`)
 

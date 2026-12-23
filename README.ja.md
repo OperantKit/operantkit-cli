@@ -60,7 +60,7 @@ tail -n 1 fi30.okl
 
 ## 使い方
 
-`operant` のサブコマンドは `run` の 1 つです。`--schedule` には、[contingency-py](https://github.com/OperantKit/contingency-py) が実行できる [contingency-dsl](https://github.com/OperantKit/contingency-dsl) の式を何でも渡せます (例: `"FR3"`、`"VI60s"`、`"Conc(VI30s, VI60s, COD=2s)"`。COD は切り替え遅延)。`--exit-reinforcers` と `--exit-time` のどちらか一方だけを指定します。`python -m operantkit_cli run ...` も同じコマンドです。
+`operant` のサブコマンドは 2 つです。`run` は 1 つのセッションを、`run-boxes` はオペラント箱ごとに 1 つのセッションを走らせます ([複数の箱を同時に動かす](#複数の箱を同時に動かす-run-boxes)を参照)。`run` の `--schedule` には、[contingency-py](https://github.com/OperantKit/contingency-py) が実行できる [contingency-dsl](https://github.com/OperantKit/contingency-dsl) の式を何でも渡せます (例: `"FR3"`、`"VI60s"`、`"Conc(VI30s, VI60s, COD=2s)"`。COD は切り替え遅延)。`--exit-reinforcers` と `--exit-time` のどちらか一方だけを指定します。`python -m operantkit_cli run ...` も同じコマンドです。
 
 | フラグ | 既定値 | 意味 |
 |---|---|---|
@@ -71,9 +71,12 @@ tail -n 1 fi30.okl
 | `--exit-reinforcers N` | この 2 つのどちらかが必須 | 強化子 N 回で停止 |
 | `--exit-time SECONDS` | | セッション時間 SECONDS 秒で停止 |
 | `--name NAME` | `session` | ヘッダに書くセッション名 |
+| `--subject ID` | なし | 被験体。ヘッダの `subject_id` に書く |
+| `--box NAME` | なし | オペラント箱の名前。ヘッダの `# meta:` の下の `box` に書く |
 | `--backend NAME` | `virtual` | `virtual` (仮想被験体) か `serial` (シリアルポートの機器) |
 | `--port DEVICE` | なし | シリアルポート (例: `/dev/cu.usbmodem1`、`COM3`) か pyserial の URL (`--backend serial` のときだけ) |
 | `--baud N` | `115200` | シリアルポートのボーレート (`--backend serial` のときだけ) |
+| `--share-port` | 無効 | 別のプログラムが `--port` を読んでいても走らせる (`--backend serial` のときだけ。「ポートを読むのは 1 つだけ」を参照) |
 | `--reinforcer-port DEVICE` | `--port` と同じ | 強化子の命令を送るポートか pyserial の URL (`--backend serial` のときだけ。「被験体 2 匹で給餌器 1 台」を参照) |
 | `--reinforcer-baud N` | `--baud` と同じ | `--reinforcer-port` のボーレート |
 | `--virtual-rate-hz HZ` | `1.0` | 仮想被験体の反応率 (毎秒の反応数) |
@@ -115,6 +118,8 @@ operant run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
     --output crf.okl --exit-reinforcers 20 --decision device
 ```
 
+**ポートを読むのは 1 つだけ。** 同じポートから 2 つのプログラムが反応を読むと、どちらにも一部しか届きません。そのため `operant run` は、別の `operant run` が読んでいる `--port` を終了コード 2 で断ります。それでも動かすときは `--share-port` を付けます。ヘッダに `shared_port = true` が入りますが、先に走っていたセッションのログには入りません。別のセッションが読んでいるポートへ強化子の命令を送ることは、これに当たりません。ポートに鍵を掛けないプログラム (シリアルモニタなど) には気づけません。Windows では、フラグに関係なく、シリアルポートを開けるプログラムは一度に 1 つです。
+
 **被験体 2 匹で給餌器 1 台。** `--reinforcer-port DEVICE` を付けると、強化子の命令を、反応を受け取る機器とは別の機器に送ります。複数のセッションが同じ給餌器を指定できるので、2 匹が別々の機器で、それぞれのスケジュールで反応し、同じ 1 台から餌を受け取る実験ができます:
 
 ```bash
@@ -144,6 +149,60 @@ wait
 | `1` | 処理されなかったエラー (Python の traceback) |
 | `2` | セッションの前に断った (不正な指定やスケジュール、開けないポート、機器が判断できないスケジュール) |
 | `3` | 機器のポートが失敗した。ログを書いたか、どこに書いたかは stderr に出る |
+
+## 複数の箱を同時に動かす (`run-boxes`)
+
+`operant run-boxes TABLE` は、どの箱にどの被験体を入れるかの表を読み、オペラント箱ごとに 1 つのセッションを、まとめて走らせます。表は [TOML](https://toml.io) のファイルです。例 (`boxes.toml`):
+
+```toml
+[defaults]                        # 箱の側に書かなかったときの値
+schedule = "VI30s"
+exit_time = 1800
+reinforcer_duration = 3.0
+
+[[box]]
+name = "box1"
+subject = "R01"
+port = "/dev/cu.usbmodem1"
+output = "day01/R01.okl"
+
+[[box]]
+name = "box2"
+subject = "R02"
+port = "/dev/cu.usbmodem2"
+output = "day01/R02.okl"
+schedule = "FR10"                 # この箱だけ
+```
+
+```bash
+operant run-boxes boxes.toml
+# 09:30:02	box1	R01	running	pid 4101, log day01/R01.okl
+# 09:30:02	box2	R02	running	pid 4102, log day01/R02.okl
+# 10:00:02	box1	R01	finished	log day01/R01.okl
+# 10:00:02	box2	R02	finished	log day01/R02.okl
+```
+
+機器なしで試すときは、`port` の行をそれぞれ `backend = "virtual"` に替えます。
+
+| キー | 意味 |
+|---|---|
+| `name`・`subject`・`output` | どの `[[box]]` にも必須。`name` は `# meta:` の下の `box` に、`subject` は `subject_id` に書く。`output` はログのパス |
+| `schedule` か `schedule_file` | contingency-dsl の式か、式を書いたテキストファイル |
+| `port` か `backend` | `port` だけを書くと `backend = "serial"` になる。どちらも無ければ仮想被験体 |
+| `share_port` | `true` なら、同じ `port` を複数の箱が読むことを許す (下を参照) |
+| `session_name` | `operant run` の `--name` |
+| `baud`・`reinforcer_port`・`reinforcer_baud`・`decision`・`exit_reinforcers`・`exit_time`・`reinforcer_duration`・`max_duration`・`max_steps`・`poll_interval`・`virtual_rate_hz`・`seed` | `operant run` の同じ名前のフラグ |
+
+`[defaults]` には `name`・`subject`・`output` 以外のキーを書けます。パスは表のあるディレクトリから見た位置です。
+
+- **始めるときは全部か、なしか。** どのセッションも始めないうちに、全部の箱の指定を調べ、ポートを開きます。1 つでも誤りがあれば、どの箱も始めず、ログも書きません。誤りのある箱は全部 stderr に出ます (`decision = "device"` の機器は、始まった後にスケジュールを断ることがあり、その箱は `error` で終わります)。すでにある `output` は断るので、日ごとに新しいパスを書いてください。
+- **始まった後は互いに独立。** 箱ごとに別の `operant run` のプロセスです。1 つの箱が切断やエラーで止まっても、ほかの箱は止まりません。`run-boxes` 自身が強制終了されても、端末を閉じても、箱は最後まで走ります。セッションは待ち時間なしに順に始まりますが、同じ瞬間ではありません。`session_start` はログごとに入ります。
+- **状態。** 変わるたびに、時刻・箱・被験体・状態・詳細をタブ区切りで 1 行出します。状態は `running` (走行中)、`finished` (終了)、`disconnected` (ポートが失敗した)、`error` (誤り)、`interrupted` (中断) です。失敗した箱のメッセージは、箱の名前を付けて stderr に出します。
+- **止める。** Ctrl-C で全部の箱が終わり、ログはそこまでになります。1 つの箱だけを終わらせるには、その `pid` に `kill -INT` を使います。
+- **複数の箱で給餌器 1 台。** 同じ `reinforcer_port` を、同じ通信速度で書きます (「被験体 2 匹で給餌器 1 台」を参照)。
+- **終了コード。** `0`: 全部の箱が終わった。`2`: どの箱も始めなかった。`3`: 終わらなかった箱がすべて `disconnected`。`1`: エラーで止まった箱がある。`130`: Ctrl-C。
+
+表に無い箱を、同時に `operant run` で 1 つずつ動かすこともできます。
 
 ## セッションの予想 (`--dry-run`)
 

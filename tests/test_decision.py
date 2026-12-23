@@ -108,7 +108,7 @@ def device(monkeypatch: pytest.MonkeyPatch) -> dict:
     clock.advance(CLOCK_START)
     opened: dict = {"ports": []}
 
-    def open_fake(port: str, baud: int) -> FakeDevice:
+    def open_fake(port: str, baud: int, **_: object) -> FakeDevice:
         fake = FakeDevice(clock)
         opened["ports"].append(fake)
         return fake

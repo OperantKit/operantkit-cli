@@ -26,11 +26,17 @@ Run CRF against a device on a serial port until 20 reinforcers::
 
 ``--reinforcer-port`` sends the reinforcer commands to another device, which
 other sessions may be sending to at the same time.
+
+Run one session per box from a table of boxes and subjects::
+
+    operant run-boxes boxes.toml
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import errno
 import math
 import sys
 import time
@@ -58,7 +64,6 @@ from experiment_core import (
 )
 from experiment_io import DeviceDisconnected, drive
 from experiment_io.device import (
-    DECISIONS,
     DEVICE_CLOCK_TYPE,
     DeviceEvent,
     DeviceUnsupportedError,
@@ -78,7 +83,7 @@ from experiment_io.hw.backends.virtual import (
 from session_recorder import APPARATUS_CODEBOOK, OklSink
 from session_runner import SessionConfig, SessionRunner, tee
 
-from . import crash
+from . import boxes, crash
 from .dry_run import (
     DRY_RUN_REINFORCER_EXIT_MAX_STEPS as _DRY_RUN_REINFORCER_EXIT_MAX_STEPS,
 )
@@ -89,13 +94,14 @@ from .dry_run import (
     result_from_reinforcer_times,
     simulate,
 )
-from .reinforcer_port import ReinforcerPort
+from .options import REINFORCER_EXIT_MAX_STEPS as _REINFORCER_EXIT_MAX_STEPS
+from .options import TableRunParser, add_run_arguments, build_parser
+from .reinforcer_port import DEFAULT_BAUD, ReinforcerPort
 
-# Step cap used with --exit-reinforcers when --max-steps is not given. The
-# number of responses needed per reinforcer depends on the schedule, so no
-# bound follows from the exit condition; this stops a schedule that never
-# delivers a reinforcer (for example EXT) from running forever.
-_REINFORCER_EXIT_MAX_STEPS = 1_000_000
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None  # type: ignore[assignment]
 
 # Step cap for the serial backend when --max-steps is not given. ``drive``
 # counts every idle poll as a step, so on a real clock the step count grows
@@ -104,174 +110,16 @@ _REINFORCER_EXIT_MAX_STEPS = 1_000_000
 # exit condition and by --max-duration instead.
 _SERIAL_MAX_STEPS = 2**62
 
-DEFAULT_BAUD = 115200
+# What pyserial's ``flock`` raises when another program holds the lock, and
+# when the device or its file system has no locks.
+_LOCK_HELD = frozenset({errno.EAGAIN, errno.EWOULDBLOCK})
+_LOCK_UNSUPPORTED = frozenset(
+    {errno.ENOTSUP, errno.EOPNOTSUPP, errno.EINVAL, errno.ENOLCK, errno.ENOSYS}
+)
 
 # Exit statuses of ``operant run`` (0 = finished, 1 = unhandled error).
 EXIT_USAGE = 2
 EXIT_DISCONNECTED = 3
-
-
-class _RunParser(argparse.ArgumentParser):
-    """Parser of ``run``: ``--output`` is required unless ``--dry-run``."""
-
-    def parse_known_args(self, args=None, namespace=None):  # type: ignore[override]
-        parsed, rest = super().parse_known_args(args, namespace)
-        if getattr(parsed, "output", None) is None and not getattr(parsed, "dry_run", False):
-            self.error("the following arguments are required: --output")
-        return parsed, rest
-
-
-def build_parser() -> argparse.ArgumentParser:
-    """Construct the top-level argparse parser."""
-    parser = argparse.ArgumentParser(
-        prog="operant",
-        description=(
-            "Run an OperantKit session declaratively, driven by a "
-            "contingency-dsl schedule expression, against a virtual subject "
-            "or a device on a serial port."
-        ),
-    )
-    sub = parser.add_subparsers(dest="command", required=True, parser_class=_RunParser)
-
-    run = sub.add_parser(
-        "run",
-        help="Run a session and write an OKL v1 log.",
-    )
-    run.add_argument(
-        "--schedule",
-        required=True,
-        metavar="DSL",
-        help='contingency-dsl source, e.g. "FR3" or "Conc(VI30s, VI60s)".',
-    )
-    run.add_argument(
-        "--output",
-        default=None,
-        type=Path,
-        metavar="PATH",
-        help="OKL v1 output path (.txt; parents created on demand). "
-        "Required unless --dry-run, which writes nothing.",
-    )
-    run.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Do not run the session: run it N times (--dry-run-reps) against the "
-        "virtual subject and print the expected session length, reinforcers, "
-        "and inter-reinforcer interval. Touches no device and writes no file.",
-    )
-    run.add_argument(
-        "--dry-run-reps",
-        type=int,
-        default=20,
-        metavar="N",
-        help="Repetitions of --dry-run (default 20), with subject seeds "
-        "--seed, --seed + 1, ...",
-    )
-    run.add_argument(
-        "--name",
-        default="session",
-        help="Session name written to the session_meta record.",
-    )
-
-    exit_group = run.add_mutually_exclusive_group(required=True)
-    exit_group.add_argument(
-        "--exit-reinforcers",
-        type=int,
-        metavar="N",
-        help="Stop after N reinforcers have been delivered.",
-    )
-    exit_group.add_argument(
-        "--exit-time",
-        type=float,
-        metavar="SECONDS",
-        help="Stop after SECONDS of session time have elapsed.",
-    )
-
-    run.add_argument(
-        "--backend",
-        choices=("virtual", "serial"),
-        default="virtual",
-        help="Where responses come from: the virtual subject (default) or a "
-        "device on a serial port (--port).",
-    )
-    run.add_argument(
-        "--port",
-        default=None,
-        metavar="DEVICE",
-        help="Serial port of the device, e.g. /dev/cu.usbmodem1 or COM3, or a "
-        "pyserial URL such as socket://HOST:PORT (--backend serial only).",
-    )
-    run.add_argument(
-        "--baud",
-        type=int,
-        default=None,
-        help=f"Baud rate of the serial port (--backend serial only; default {DEFAULT_BAUD}).",
-    )
-    run.add_argument(
-        "--reinforcer-port",
-        default=None,
-        metavar="DEVICE",
-        help="Send the reinforcer commands to this port or pyserial URL instead of "
-        "--port. It is only written to, so several sessions can share one feeder "
-        "(--backend serial with --decision host only).",
-    )
-    run.add_argument(
-        "--reinforcer-baud",
-        type=int,
-        default=None,
-        help="Baud rate of --reinforcer-port (default: that of --port).",
-    )
-    run.add_argument(
-        "--virtual-rate-hz",
-        type=float,
-        default=1.0,
-        help="Poisson response rate of the virtual subject (Hz).",
-    )
-    run.add_argument(
-        "--seed",
-        type=int,
-        default=0,
-        help="RNG seed for the virtual subject only. Seed VI/VR/VT schedule values "
-        "with the DSL annotation @algorithm(seed=...).",
-    )
-    run.add_argument(
-        "--reinforcer-duration",
-        type=float,
-        default=0.5,
-        help="Seconds the reinforcer is held active per delivery.",
-    )
-    run.add_argument(
-        "--poll-interval",
-        type=float,
-        default=0.001,
-        help="Wait per idle iteration (seconds): a virtual-clock advance, or a "
-        "sleep with --backend serial.",
-    )
-    run.add_argument(
-        "--max-steps",
-        type=int,
-        default=None,
-        help="Cap on session-loop steps (one per response, reinforcer delivery, or idle poll). "
-        "Default (virtual): derived from --exit-time, or "
-        f"{_REINFORCER_EXIT_MAX_STEPS:,} with --exit-reinforcers. "
-        "Default (serial): no cap; the exit condition and --max-duration end "
-        "the session.",
-    )
-    run.add_argument(
-        "--decision",
-        choices=DECISIONS,
-        default=None,
-        help="Where the contingency is decided (serial only). host (default): "
-        "this process; device: the device on --port, which needs a schedule "
-        "it can decide and --exit-reinforcers.",
-    )
-    run.add_argument(
-        "--max-duration",
-        type=float,
-        default=None,
-        help="Optional wall-time ceiling (seconds).",
-    )
-
-    return parser
 
 
 _ANNOTATIONS = ExtensionRegistry.build(
@@ -298,9 +146,29 @@ def _build_exit(args: argparse.Namespace):
         if args.exit_reinforcers < 1:
             raise ValueError("--exit-reinforcers must be >= 1")
         return ReinforcementCountExit(count=args.exit_reinforcers)
-    if args.exit_time <= 0:
+    if not args.exit_time > 0:  # NaN is not
         raise ValueError("--exit-time must be > 0")
     return TimeLimitExit(limit=args.exit_time)
+
+
+def _check_values(args: argparse.Namespace) -> None:
+    """Reject numbers with which the session would fail once it runs."""
+    if args.backend == "virtual":
+        if not 0 < args.virtual_rate_hz < math.inf:
+            raise ValueError("--virtual-rate-hz must be > 0 and finite")
+        if args.exit_time == math.inf and args.max_steps is None:
+            raise ValueError("--exit-time must be finite with the virtual subject")
+    if not 0 <= args.reinforcer_duration < math.inf:
+        raise ValueError("--reinforcer-duration must be >= 0 and finite")
+    if args.max_steps is not None and args.max_steps < 1:
+        raise ValueError("--max-steps must be >= 1")
+    if not args.poll_interval >= 0:
+        raise ValueError("--poll-interval must be >= 0")
+    if args.max_duration is not None and not args.max_duration > 0:
+        raise ValueError("--max-duration must be > 0")
+    for flag, baud in (("--baud", args.baud), ("--reinforcer-baud", args.reinforcer_baud)):
+        if baud is not None and baud < 1:
+            raise ValueError(f"{flag} must be >= 1")
 
 
 def _check_backend(args: argparse.Namespace, schedule) -> None:
@@ -312,6 +180,7 @@ def _check_backend(args: argparse.Namespace, schedule) -> None:
             ("--reinforcer-port", args.reinforcer_port),
             ("--reinforcer-baud", args.reinforcer_baud),
             ("--decision", args.decision),
+            ("--share-port", args.share_port or None),
         ):
             if value is not None:
                 raise ValueError(f"{flag} requires --backend serial")
@@ -380,12 +249,14 @@ def run_device(args: argparse.Namespace, port) -> int:
             session_name=args.name,
             clock_type=DEVICE_CLOCK_TYPE,
             session_start=session_start,
+            subject_id=args.subject,
             metadata={
                 "dsl": args.schedule,
                 "backend": "serial",
                 "decision": "device",
                 "device_firmware": str(firmware),
                 "reinforcer_duration_s": args.reinforcer_duration,
+                **_box_metadata(args),
             },
             codebook=APPARATUS_CODEBOOK,
         )
@@ -455,8 +326,22 @@ def _report_disconnect(exc: DeviceDisconnected, log: Path | None) -> None:
         print(f"operant: the log is valid up to the disconnect: {log}", file=sys.stderr)
 
 
-def _open_serial(port: str, baud: int):
-    """Open ``port``, a device name or a pyserial URL, for non-blocking reads."""
+def _box_metadata(args: argparse.Namespace) -> dict:
+    """Return the header metadata that says which box this is and how it is shared."""
+    metadata: dict = {}
+    if args.box is not None:
+        metadata["box"] = args.box
+    if args.share_port:
+        metadata["shared_port"] = True
+    return metadata
+
+
+def _open_serial(port: str, baud: int, *, exclusive: bool = False):
+    """Open ``port``, a device name or a pyserial URL, for non-blocking reads.
+
+    ``exclusive`` asks for pyserial's advisory lock (POSIX) before the port
+    is touched. A program that does not ask for the lock can still open it.
+    """
     try:
         import serial
     except ImportError as exc:
@@ -464,7 +349,45 @@ def _open_serial(port: str, baud: int):
             "--backend serial requires pyserial; install it with "
             '`pip install pyserial` (or `pip install "operantkit-cli[serial]"`)'
         ) from exc
-    return serial.serial_for_url(port, baud, timeout=0)
+    return serial.serial_for_url(port, baud, timeout=0, exclusive=exclusive or None)
+
+
+def _open_response_port(port: str, baud: int, *, share: bool):
+    """Open the port the responses are read from, as its only reader.
+
+    Two readers split the lines between them, so a port that another session
+    reads is refused unless ``share``. Sessions that only write to it hold no
+    lock and are not in the way. With ``share`` the lock is a shared one, so
+    that a later session without the option is refused while any of them runs.
+    """
+    if share:
+        opened = _open_serial(port, baud)
+        _lock_shared(opened)
+        return opened
+    try:
+        return _open_serial(port, baud, exclusive=True)
+    except OSError as exc:
+        if exc.errno in _LOCK_HELD:
+            raise ValueError(
+                f"another program is reading {port}; with two readers, each gets only "
+                "part of the responses. Close the other one, or give --share-port to "
+                "run anyway (the log will say so)"
+            ) from exc
+        if exc.errno not in _LOCK_UNSUPPORTED:
+            raise
+    return _open_serial(port, baud)
+
+
+def _lock_shared(port) -> None:
+    """Take a shared lock on ``port`` where that is possible.
+
+    It is not when a session without ``--share-port`` holds the port, on
+    Windows, and for connections that are not a file.
+    """
+    if fcntl is None:
+        return
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        fcntl.flock(port.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
 
 
 def _open_ports(args: argparse.Namespace) -> tuple:
@@ -474,7 +397,7 @@ def _open_ports(args: argparse.Namespace) -> tuple:
     reinforcer commands go to ``--port``.
     """
     baud = args.baud or DEFAULT_BAUD
-    port = _open_serial(args.port, baud)
+    port = _open_response_port(args.port, baud, share=args.share_port)
     if args.reinforcer_port in (None, args.port):
         return port, None
     try:
@@ -573,10 +496,12 @@ def run(
         if callable(reset):
             reset()
 
+    metadata = {**metadata, **_box_metadata(args)}
     start = clock()
     sink = OklSink(args.output)
     sink.write_header(
         session_name=args.name,
+        subject_id=args.subject,
         clock_type=clock_type,
         session_start=start,
         metadata=metadata,
@@ -682,6 +607,43 @@ def _check_dry_run(args: argparse.Namespace) -> None:
         raise ValueError("--dry-run-reps must be >= 1")
 
 
+def _check_run(args: argparse.Namespace) -> tuple:
+    """Return the schedule and the exit condition of ``run``, or raise.
+
+    Covers everything that can be known without opening a port.
+    """
+    schedule = _build_schedule(args.schedule)
+    exit_condition = _build_exit(args)
+    _check_values(args)
+    if args.dry_run:
+        _check_dry_run(args)
+    _check_backend(args, schedule)
+    return schedule, exit_condition
+
+
+_INPUT_ERRORS = (DslError, ScheduleConfigError, ValueError, OSError)
+
+
+def _why_refused(argv: Sequence[str]) -> str | None:
+    """Return why ``operant`` would refuse ``argv`` (``run ...``), or ``None``."""
+    parser = TableRunParser(prog="operant run", add_help=False, allow_abbrev=False)
+    add_run_arguments(parser)
+    try:
+        _check_run(parser.parse_args(list(argv[1:])))
+    except _INPUT_ERRORS as exc:
+        return str(exc)
+    return None
+
+
+def _told_to_start() -> bool:
+    """Tell ``run-boxes`` that this session is ready and wait for its word.
+
+    The end of the input means that ``run-boxes`` gave up or is gone.
+    """
+    print(boxes.READY, flush=True)
+    return sys.stdin.readline().strip() == boxes.START
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point used by the ``operant`` console script.
 
@@ -693,19 +655,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         crash.install()
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "run-boxes":
+        return boxes.run_boxes(args.table, _why_refused)
     if args.command == "run":
         # Only invalid user input is reported as a one-line error; failures
         # inside the session run propagate.
         try:
-            schedule = _build_schedule(args.schedule)
-            exit_condition = _build_exit(args)
-            if args.dry_run:
-                _check_dry_run(args)
-            _check_backend(args, schedule)
+            schedule, exit_condition = _check_run(args)
             port, reinforcer_port = (
                 _open_ports(args) if args.backend == "serial" else (None, None)
             )
-        except (DslError, ScheduleConfigError, ValueError, OSError) as exc:
+        except _INPUT_ERRORS as exc:
             print(f"{parser.prog}: error: {exc}", file=sys.stderr)
             return EXIT_USAGE
         if args.dry_run:  # the virtual backend only, so no port is open
@@ -714,7 +674,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2 if summary.finished == 0 else 0
         status: int | None = None
         try:
-            if args.decision == "device":
+            if args.wait_for_start and not _told_to_start():
+                status = EXIT_USAGE
+            elif args.decision == "device":
                 try:
                     status = run_device(args, port)
                 except DeviceUnsupportedError as exc:  # the device refused ``load``

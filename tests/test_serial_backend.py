@@ -95,7 +95,7 @@ def fake_port(monkeypatch: pytest.MonkeyPatch) -> dict:
     clock.advance(CLOCK_START)
     opened: dict = {"clock": clock, "ports": [], "kwargs": {}}
 
-    def open_fake(port: str, baud: int) -> FakeSerial:
+    def open_fake(port: str, baud: int, **_: object) -> FakeSerial:
         opened["args"] = (port, baud)
         fake = FakeSerial(clock, **opened["kwargs"])
         opened["ports"].append(fake)
@@ -240,7 +240,7 @@ def test_serial_rejects_concurrent_schedules(
 def test_serial_port_open_failure_is_an_input_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    def refuse(port: str, baud: int) -> FakeSerial:
+    def refuse(port: str, baud: int, **_: object) -> FakeSerial:
         raise OSError(2, "No such file or directory", port)
 
     monkeypatch.setattr(cli, "_open_serial", refuse)

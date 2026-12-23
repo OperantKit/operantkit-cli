@@ -72,7 +72,7 @@ def serial_port(monkeypatch: pytest.MonkeyPatch):
         port = kind(clock)
         for name, value in attributes.items():
             setattr(port, name, value)
-        monkeypatch.setattr(cli, "_open_serial", lambda _port, _baud: port)
+        monkeypatch.setattr(cli, "_open_serial", lambda _port, _baud, **_: port)
         return port
 
     return use

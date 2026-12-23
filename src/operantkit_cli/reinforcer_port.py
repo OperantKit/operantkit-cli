@@ -15,6 +15,8 @@ from typing import Any
 _OWN_CONNECTION = ("socket://", "rfc2217://", "loop://")
 _CHUNK = 4096
 
+DEFAULT_BAUD = 115200
+
 
 class ReinforcerPort:
     """Write side of an open port, for ``experiment_io``'s ``SerialReinforcer``.
