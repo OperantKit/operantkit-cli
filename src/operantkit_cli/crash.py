@@ -33,7 +33,7 @@ CRASH_DIR_ENV = "OPERANTKIT_CRASH_DIR"
 
 _ROOT_PACKAGE = "operantkit-cli"
 # Related packages that the declared dependencies do not always reach.
-_EXTRA_PACKAGES = ("operantkit", "contingency-core", "operantkit-session-analyzer", "pyserial")
+_EXTRA_PACKAGES = ("operantkit", "operantkit-contingency-core", "operantkit-session-analyzer", "pyserial")
 _REQUIREMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
