@@ -13,22 +13,15 @@ Use it to see what a schedule program actually delivers before an animal runs on
 ## Installation
 
 
-Python 3.11 or newer. The packages are not on PyPI yet, so install them from GitHub together:
+Python 3.11 or newer. Install from PyPI. The OperantKit packages it needs are installed with it:
 
 ```bash
-# Until the PyPI release, install from GitHub together with its OperantKit dependencies.
-pip install git+https://github.com/OperantKit/contingency-dsl-py \
-            git+https://github.com/OperantKit/contingency-py \
-            git+https://github.com/OperantKit/experiment-core \
-            git+https://github.com/OperantKit/session-runner \
-            git+https://github.com/OperantKit/session-recorder \
-            git+https://github.com/OperantKit/experiment-io \
-            git+https://github.com/OperantKit/operantkit-cli
+pip install operantkit-cli
 ```
 
 Without Python, the command `operant-rs` of [experiment-core-rs](https://github.com/OperantKit/experiment-core-rs#run-a-session-without-python) runs a schedule expression on the same virtual subject and writes the same log.
 
-No third-party library is needed. pip resolves the dependencies between them, and `pip check` reports nothing.
+No third-party library is needed.
 
 ## Example
 
@@ -160,11 +153,10 @@ If you are setting this command up for an AI coding assistant, see [AGENTS.md](A
 
 ## Development
 
-From a clone of this repository, after installing the other packages with the command under Installation:
+From a clone of this repository:
 
 ```bash
-pip install --no-deps -e .
-pip install pytest pytest-cov
+pip install -e ".[test]"
 pytest
 ```
 

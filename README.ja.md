@@ -13,22 +13,15 @@
 ## インストール
 
 
-Python 3.11 以上が必要です。各パッケージはまだ PyPI に登録されていないので、GitHub から一緒に入れます:
+Python 3.11 以上が必要です。PyPI から入れます。必要な OperantKit のパッケージも一緒に入ります:
 
 ```bash
-# PyPI に公開されるまでは、OperantKit の依存と一緒に GitHub から入れる。
-pip install git+https://github.com/OperantKit/contingency-dsl-py \
-            git+https://github.com/OperantKit/contingency-py \
-            git+https://github.com/OperantKit/experiment-core \
-            git+https://github.com/OperantKit/session-runner \
-            git+https://github.com/OperantKit/session-recorder \
-            git+https://github.com/OperantKit/experiment-io \
-            git+https://github.com/OperantKit/operantkit-cli
+pip install operantkit-cli
 ```
 
 Python を入れずに使うなら、[experiment-core-rs](https://github.com/OperantKit/experiment-core-rs/blob/main/README.ja.md#python-を入れずにセッションを走らせる) の `operant-rs` コマンドが、スケジュールの式を同じ仮想被験体で走らせ、同じ記録を書きます。
 
-外部のライブラリは要りません。依存は pip が解決するので、`pip check` は何も報告しません。
+外部のライブラリは要りません。
 
 ## 例
 
@@ -160,11 +153,10 @@ operant run --schedule "FR5" --exit-reinforcers 10 --dry-run
 
 ## 開発
 
-このリポジトリを clone し、「インストール」のコマンドで他のパッケージを入れた後で:
+このリポジトリを clone した中で:
 
 ```bash
-pip install --no-deps -e .
-pip install pytest pytest-cov
+pip install -e ".[test]"
 pytest
 ```
 
