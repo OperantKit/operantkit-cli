@@ -236,6 +236,14 @@ The columns are the median, the minimum, and the maximum over the repetitions. W
 
 - **The virtual subject does not learn.** It responds at a constant Poisson rate and does not change with reinforcement, so a virtual log shows what the schedule program delivers, not what an animal would do.
 - **Serial: one operandum.** `--backend serial` rejects concurrent schedules, because every operandum would share one port. The hardware-in-the-loop backend of experiment-io cannot be selected from this command.
+- **Delay with several boxes.** With the default `--decision host`, all boxes share the computer, so the delay from a response to the reinforcer command can grow with their number. Measured with `run-boxes` on pseudo-terminals (`CRF`, 10-minute sessions, three runs each, 8-core Apple M1, macOS, Python 3.11, other programs running with a load average of 1.6 to 4.4):
+
+  | Boxes | Responses | Median | 99th percentile (each run) | Longest |
+  |---|---|---|---|---|
+  | 1 | 5,018 | 2.8 ms | 4.20 ms (4.19, 4.14, 4.24) | 15.7 ms |
+  | 8 | 40,278 | 1.9 ms | 4.18 ms (4.17, 2.48, 4.33) | 33.7 ms |
+
+  The 99th percentile with 8 boxes was 0.02 ms lower than with one, which is less than the runs differ among themselves: no effect of 8 boxes was seen. The tail was longer in earlier runs, one per number of boxes, at a load average of 4 to 7: the 99th percentile was 15 ms with one box and 10 ms with 8; with 16 boxes it was 18 ms, and 0.21 % of the delays were longer than 100 ms. These times do not include USB, the device's firmware, or the feeder, and no real device, other schedule, or longer session was measured. Measure on your own computer before you rely on a delay.
 - **Step limit.** Each response and each reinforcer delivery is one loop step. With `--exit-time`, the default limit is set from the session time and the response rate, so the time limit ends the session. With `--exit-reinforcers`, the default limit is 1,000,000 steps, which stops a schedule that never delivers a reinforcer (for example `EXT`). A session that reaches the limit stops with `RuntimeError: drive: did not finish within N steps` and leaves a partial log; give a larger `--max-steps N` if needed. With `--backend serial` every idle poll is also a step, so there is no default limit; the exit condition and `--max-duration` end the session (with a schedule that never delivers a reinforcer, such as `EXT`, and `--exit-reinforcers`, give `--max-duration`).
 - **Fleshler–Hoffman only.** `@algorithm("arithmetic")` is rejected with an error.
 - **Virtual times are simulated.** With `--backend virtual`, times in the log are session time on a simulated clock, not wall-clock time.
