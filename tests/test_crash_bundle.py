@@ -70,11 +70,11 @@ def test_unhandled_exception_writes_a_bundle_with_the_required_keys(tmp_path: Pa
     assert bundle["python"]["version"] == sys.version
     assert bundle["argv"][-2:] == ["--max-steps", "3"]
     # Present whether or not it is installed (null when it is not).
-    assert {"operantkit", "contingency-core", "session-analyzer", "pyserial"} <= set(
+    assert {"operantkit", "contingency-core", "operantkit-session-analyzer", "pyserial"} <= set(
         bundle["packages"]
     )
     assert bundle["packages"]["operantkit-cli"] is not None
-    assert bundle["packages"]["contingency-py"] is not None
+    assert bundle["packages"]["operantkit-contingency-py"] is not None
 
 
 @pytest.mark.integration

@@ -62,7 +62,7 @@ jobs:
             done
             SETUPTOOLS_SCM_PRETEND_VERSION="$ver" \
               python -m pip install --no-cache-dir \
-                "$dep @ git+https://github.com/OperantKit/$dep@$OPERANTKIT_SIBLING_REF"
+                "git+https://github.com/OperantKit/$dep@$OPERANTKIT_SIBLING_REF"
           done
 
       - name: Install this package with test extras
