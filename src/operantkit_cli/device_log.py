@@ -38,6 +38,8 @@ class DeviceLog:
         self._enter(SessionState.RUNNING, session_start)
 
     def _enter(self, state: SessionState, timestamp: float) -> None:
+        if state is self._state:  # started again without a word of the stop
+            return
         self._sink.emit(StateChangeEvent(self._state, state, timestamp))
         self._state = state
 

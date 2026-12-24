@@ -245,6 +245,8 @@ def test_a_restarted_device_goes_on_in_the_same_log(tmp_path: Path, bench: Bench
     joined = resumed.timestamp - 3.0
     assert after
     assert all(r.timestamp - r.args["device_time"] == pytest.approx(joined) for r in after)
+    # Nothing told of the end of the first run, so there is no transition.
+    assert _states(records) == [("IDLE", "RUNNING"), ("RUNNING", "FINISHED")]
     ids = [r.args["id"] for r in _of(records, "response")]
     assert ids == list(range(1, 9))
 
