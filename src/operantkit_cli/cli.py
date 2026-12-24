@@ -42,7 +42,6 @@ import math
 import sys
 import time
 from collections.abc import Callable, Sequence
-from pathlib import Path
 
 from contingency.bridge import from_dsl
 from contingency.bridge.spec import to_spec
@@ -58,15 +57,14 @@ from contingency_dsl.extensions import ExtensionRegistry
 from experiment_core import (
     InMemorySink,
     ReinforcementCountExit,
-    ReinforcerEndEvent,
     ReinforcerStartEvent,
-    ResponseEvent,
     TimeLimitExit,
 )
 from experiment_io import DeviceDisconnected, drive
 from experiment_io.device import (
     DEVICE_CLOCK_TYPE,
     DeviceEvent,
+    DeviceStatus,
     DeviceUnsupportedError,
     device_schedule_from_spec,
     drive_device,
@@ -84,7 +82,8 @@ from session_recorder import APPARATUS_CODEBOOK, OklSink
 from session_runner import SessionConfig, SessionRunner, tee
 
 from . import boxes, crash
-from .connection_log import ConnectionLog, cause
+from .connection_log import ConnectionLog
+from .device_log import DeviceLog
 from .dry_run import (
     DRY_RUN_REINFORCER_EXIT_MAX_STEPS as _DRY_RUN_REINFORCER_EXIT_MAX_STEPS,
 )
@@ -118,8 +117,7 @@ _LOCK_UNSUPPORTED = frozenset(
     {errno.ENOTSUP, errno.EOPNOTSUPP, errno.EINVAL, errno.ENOLCK, errno.ENOSYS}
 )
 
-# Exit statuses of ``operant run`` (0 = finished).
-EXIT_FAILED = 1  # also that of an unhandled error
+# Exit statuses of ``operant run`` (0 = finished, 1 = an unhandled error).
 EXIT_USAGE = 2
 
 
@@ -234,17 +232,14 @@ def run_device(args: argparse.Namespace, port) -> int:
 
     Session time is the device clock: the header says ``clock_type =
     "device"``, ``session_start`` is the ``ts`` of ``started`` and every
-    line carries the device's ``ts``. When the port fails, the log ends with
-    ``apparatus_disconnected`` at the last device time that arrived.
+    line carries the device's time. The session goes on when the port fails
+    or the device restarts or is stopped; ``DeviceLog`` writes that down.
     """
     schedule = _device_schedule(args)
     clock = _serial_clock()
-    sink: list[OklSink] = []
-    last_device_time = 0.0  # set by on_start, with the sink
+    logs: list[DeviceLog] = []
 
     def on_start(session_start: float, firmware: str | None) -> None:
-        nonlocal last_device_time
-        last_device_time = session_start
         okl = OklSink(args.output)
         okl.write_header(
             session_name=args.name,
@@ -261,22 +256,16 @@ def run_device(args: argparse.Namespace, port) -> int:
             },
             codebook=APPARATUS_CODEBOOK,
         )
-        sink.append(okl)
+        logs.append(DeviceLog(okl, session_start))
 
     def on_event(event: DeviceEvent) -> None:
-        nonlocal last_device_time
-        if not sink:
-            return
-        last_device_time = event.ts
-        kinds = {
-            "response": ResponseEvent,
-            "reinforcer_start": ReinforcerStartEvent,
-            "reinforcer_end": ReinforcerEndEvent,
-        }
-        sink[0].emit(kinds[event.kind](id=event.index, timestamp=event.ts, operandum=event.op))
+        logs[0].on_event(event)
+
+    def on_status(status: DeviceStatus) -> None:
+        logs[0].on_status(status)
 
     try:
-        drive_device(
+        outcome = drive_device(
             lambda: port,
             schedule,
             reinforcers=args.exit_reinforcers,
@@ -284,43 +273,22 @@ def run_device(args: argparse.Namespace, port) -> int:
             clock=clock,
             on_start=on_start,
             on_event=on_event,
+            on_status=on_status,
             max_duration=args.max_duration if args.max_duration is not None else math.inf,
             label=args.schedule,
+            reopen=functools.partial(_open_port, args),
         )
-    except DeviceDisconnected as exc:
-        if not sink:  # lost while loading or starting
-            _report_disconnect(exc, None)
-            print(
-                "operant: if the device received the start command, "
-                "it may still be running the schedule on its own",
-                file=sys.stderr,
-            )
-            return EXIT_USAGE
-        sink[0].write_apparatus_disconnected(
-            timestamp=last_device_time,
-            operation=exc.operation,
-            host_time=clock(),
-            device_time=last_device_time,
-            cause=cause(exc),
-            connection="both",
-        )
-        _report_disconnect(exc, args.output)
+    except DeviceDisconnected as exc:  # lost while loading or starting
+        print(f"operant: error: {exc}", file=sys.stderr)
         print(
-            "operant: the device may still be running the schedule on its own; "
-            "what it did after the disconnect is not in the log",
+            "operant: no log was written; if the device received the start command, "
+            "it may still be running the schedule on its own",
             file=sys.stderr,
         )
-        return EXIT_FAILED
+        return EXIT_USAGE
+    for line in logs[0].summary(outcome, args.port, args.output):
+        print(f"operant: {line}", file=sys.stderr)
     return 0
-
-
-def _report_disconnect(exc: DeviceDisconnected, log: Path | None) -> None:
-    """Say on stderr that the device was lost and how far the log goes."""
-    print(f"operant: error: {exc}", file=sys.stderr)
-    if log is None:
-        print("operant: no log was written", file=sys.stderr)
-    else:
-        print(f"operant: the log is valid up to the disconnect: {log}", file=sys.stderr)
 
 
 def _box_metadata(args: argparse.Namespace) -> dict:
@@ -690,8 +658,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             # before the loop starts (closing pyserial twice is harmless).
             _close_ports(
                 (port, reinforcer_port),
-                # ``drive`` has reported it, or another failure was.
-                ignore_errors=status is not None and (status != 0 or args.decision != "device"),
+                # The session is over, or its own failure is what to report.
+                ignore_errors=status is not None,
             )
         return status
     parser.error(f"unknown command: {args.command!r}")

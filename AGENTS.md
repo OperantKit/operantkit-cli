@@ -18,7 +18,7 @@ To embed a session in your own program (custom responders, hardware, live displa
 - With a seeded `@algorithm` and a fixed `--seed`, two runs write byte-identical logs.
 - The OKL v1 header records the session name, clock type, DSL source, and the column layout of each event type, so the log can be read without this package.
 - Invalid input (unparseable schedule, `--exit-reinforcers 0`, non-positive `--exit-time`) prints one `operant: error: ...` line, exits with status 2, and writes no log.
-- If the port to a serial device fails mid-session, the session goes on to its exit condition and the command reopens the port; the log says when it was gone (`apparatus_disconnected`, `apparatus_reconnected`) and which reinforcers were not sent (`reinforcer_undelivered`). With `--decision device` the log ends there and the command exits with status 1.
+- If the port to a serial device fails mid-session, the session goes on to its exit condition and the command reopens the port; the log says when it was gone (`apparatus_disconnected`, `apparatus_reconnected`) and which reinforcers were not sent (`reinforcer_undelivered`). With `--decision device` the same holds, and the session also waits for a device that restarted or stopped; it never sends `load` or `start` again.
 
 ## Why not a 50-line hand-written session loop?
 

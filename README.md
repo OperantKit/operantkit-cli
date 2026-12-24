@@ -111,7 +111,7 @@ operant run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
 
 Lines that arrived before the session starts are discarded. Session times are the computer's receipt times; the device's `ts` is written in the `device_time` column of `response`, as a record only. The header has `clock_type = "monotonic"`, `backend = "serial"`, and `session_start` (the clock reading at the start; event times are on the same clock, so subtract it for times from the session start). Commands that a particular device needs before or after a session (for example to start or stop it) are not sent.
 
-This is `--decision host` (the default): this process decides the contingency, and the header says `decision = "host"`. With `--decision device`, the device on `--port` decides it: the command sends `load` and `start`, records the device's events, and stops after `--exit-reinforcers` reinforcers (required). The header then has `decision = "device"`, `clock_type = "device"`, `device_firmware`, and `session_start` = the device's `ts` at `started`; every line carries the device's `ts`. A schedule the device cannot decide (a compound schedule, or a random one without `@algorithm("fleshler-hoffman", seed=N)`) is refused with exit status 2 before the log is created and before `start` is sent; the message says to run it with `--decision host`. `--decision` with `--backend virtual` is also exit status 2.
+This is `--decision host` (the default): this process decides the contingency, and the header says `decision = "host"`. With `--decision device`, the device on `--port` decides it: the command sends `load` and `start`, records the device's events, and stops after `--exit-reinforcers` reinforcers (required). The header then has `decision = "device"`, `clock_type = "device"`, `device_firmware`, and `session_start` = the device's `ts` at `started`; every line carries the device's `ts` (after a restart of the device, see [below](#on-a-device-that-decides)). A schedule the device cannot decide (a compound schedule, or a random one without `@algorithm("fleshler-hoffman", seed=N)`) is refused with exit status 2 before the log is created and before `start` is sent; the message says to run it with `--decision host`. `--decision` with `--backend virtual` is also exit status 2.
 
 ```bash
 operant run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
@@ -145,7 +145,7 @@ wait
 |---|---|
 | `apparatus_disconnected` | The port failed: the time, the last device time that arrived, and the error |
 | `apparatus_reconnected` | The port is open again: the time and how many seconds it was gone |
-| `apparatus_resumed` | The first response after that: the device's time, and whether its clock had started again (the device restarted) |
+| `apparatus_resumed` | The first response after that (with `--decision device`, the first line of any kind): the device's time, and whether its clock had started again (the device restarted) |
 | `reinforcer_undelivered` | A reinforcer whose command was not sent. It is not sent later, and it counts toward `--exit-reinforcers` |
 
 Responses made while the port was gone are not in the log, so leave that time out of a response rate. The [format reference](https://github.com/OperantKit/session-recorder/blob/main/docs/en/format.md) explains the columns and how to read such a log. At the end, stderr says how often and for how long each port was gone.
@@ -153,14 +153,24 @@ Responses made while the port was gone are not in the log, so leave that time ou
 - **With `--reinforcer-port`,** only the port that failed is opened again; the other one goes on. A lost feeder is noticed at the next reinforcer command, not before. A network feeder that vanishes without closing its connection (power or cable lost) is noticed only when the operating system gives up on it; until then the log shows deliveries that did not happen.
 - **Give `--max-duration` with `--exit-reinforcers`.** Without responses there are no reinforcers, so while the device stays away such a session does not end. A port that stays open and silent is not taken for a failure, because it looks like a subject that does not respond.
 - **The port name must stay the same.** If the operating system gives the device another name when it is plugged in again, the command does not find it.
-- **With `--decision device`** the command does not reconnect yet. The log ends with `apparatus_disconnected` at the last device time that arrived, and the exit status is `1`. The device may still be running the schedule; what it did after that is not in the log. If the port fails before the device has answered `started`, no log is written and the status is `2`.
+
+<a id="on-a-device-that-decides"></a>
+**With `--decision device`** the session goes on in the same way, and also when the device itself restarts or stops:
+
+- **After an outage** the command only reads. It does not send `load`, `start` or `stop`, so a device that kept running is not disturbed. If the device reached `--exit-reinforcers` while the port was gone, the session ends; those last reinforcers are not in the log, and stderr says that the device may have delivered more than the log has.
+- **A device that stopped early or restarted** is waited for, and the schedule is not loaded again. When you start the device, its events go on in the same log. The reinforcers before and after count together.
+- **States.** `state_change` lines say when the session started (`IDLE` to `RUNNING`), when the device's run stopped before the target and began again (`RUNNING` to `PAUSED` and back), and when the session was over (`FINISHED`). A device that restarts says nothing about it, so there is no `PAUSED` line then.
+- **Times.** If the device's clock started again, the timestamps go on by the clock of this computer up to the first line, and from there by the device's clock plus a constant. That constant is the `apparatus_resumed` line's timestamp minus its `device_time`, and `response` lines then have the device's own time in `device_time`. An `apparatus_resumed` line without an outage before it means that the device restarted while the port stayed open. The `apparatus_disconnected` line has the last device time that arrived.
+- **What is not known.** `lost_lines` is `-` when the number of lost lines cannot be told, and then neither can the number of lost reinforcers.
+- **Give `--max-duration`** here too. A device that restarted and is never started again keeps the session open, and so does one that finished during the outage but leaves reinforcers out of its `report`, for example those of FT.
+- If the port fails before the device has answered `started`, there is no session yet: no log is written and the exit status is `2`.
 
 **Exit status.**
 
 | Status | Meaning |
 |---|---|
 | `0` | The session ended by its exit condition or `--max-duration`, also when a port was gone for some of it |
-| `1` | Unhandled error; stderr names a file with the details. With `--decision device`, also when the port failed during the session (no such file) |
+| `1` | Unhandled error; stderr names a file with the details. |
 | `2` | Refused before the session: an invalid option or schedule, a port that cannot be opened, or a schedule the device cannot decide |
 
 ## Several boxes at once (`run-boxes`)
