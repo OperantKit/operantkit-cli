@@ -345,7 +345,7 @@ def test_share_port_in_every_box_lets_them_run(tmp_path: Path, new_pty) -> None:
 
 
 @pytest.mark.integration
-def test_a_box_that_is_lost_is_reported_and_the_others_go_on(
+def test_a_box_whose_port_is_lost_goes_on_like_the_others(
     tmp_path: Path, new_pty  # noqa: F811
 ) -> None:
     levers = [new_pty(), new_pty()]
@@ -357,9 +357,10 @@ def test_a_box_that_is_lost_is_reported_and_the_others_go_on(
     levers[0].close()
     _press(run, levers)
     out, err = run.communicate()
-    assert run.returncode == 3, err
-    assert _states(out) == {"a": ["running", "disconnected"], "b": ["running", "finished"]}
-    assert "box a: " in err
+    assert run.returncode == 0, err
+    assert _states(out) == {"a": ["running", "finished"], "b": ["running", "finished"]}
+    kinds = [r.type for r in read_log(tmp_path / "a.okl").raw_records]
+    assert kinds.count("apparatus_disconnected") == 1
     assert _starts(tmp_path / "b.okl") == 10
 
 

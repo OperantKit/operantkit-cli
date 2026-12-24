@@ -1,4 +1,6 @@
-"""``operant run --backend serial`` when the port goes away mid-session.
+"""``operant run --backend serial --decision device`` when the port goes away.
+
+With ``--decision host`` the session goes on; see ``test_reconnect``.
 
 The fakes follow pyserial opened with ``timeout=0`` (see
 ``test_serial_backend`` and ``test_decision``); from ``dies_at`` on, reads
@@ -11,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from experiment_io.hw.backends.virtual import ManualClock
-from session_recorder import ReinforcerEndEvent, ReinforcerStartEvent, read_log
+from session_recorder import read_log
 
 import operantkit_cli.cli as cli
 from operantkit_cli.cli import main
@@ -78,7 +80,7 @@ def serial_port(monkeypatch: pytest.MonkeyPatch):
     return use
 
 
-def _argv(output: Path, decision: str) -> list[str]:
+def _argv(output: Path, decision: str = "device") -> list[str]:
     return [
         "run", "--backend", "serial", "--port", "/dev/cu.fake", "--schedule", "CRF",
         "--output", str(output), "--exit-reinforcers", "20",
@@ -91,69 +93,17 @@ def _last(output: Path) -> list[str]:
 
 
 @pytest.mark.integration
-def test_host_read_failure_ends_the_log_and_exits_3(
-    tmp_path: Path, serial_port, capsys: pytest.CaptureFixture[str]
-) -> None:
-    output = tmp_path / "x.okl"
-    port = serial_port(DyingSerial)
-
-    assert main(_argv(output, "host")) == 3
-
-    timestamp, kind, operation, host_time, device_time, cause = _last(output)
-    assert (kind, operation, cause) == ("apparatus_disconnected", "read", GONE)
-    assert float(timestamp) == float(host_time) == pytest.approx(CLOCK_START + 1.0, abs=0.01)
-    # The third response, stamped by a device clock 1000 s ahead.
-    assert float(device_time) == pytest.approx(CLOCK_START + 0.9 + 1000.0)
-    log = read_log(output, on_unknown="error")
-    assert sum(isinstance(e, ReinforcerEndEvent) for e in log.events) == 3
-    assert port.closed
-    err = capsys.readouterr().err
-    assert err.startswith(f"operant: error: device disconnected during read: {GONE}\n")
-    assert f"the log is valid up to the disconnect: {output}\n" in err
-    assert "Traceback" not in err
-    assert "may still be running" not in err  # the host decides
-
-
-@pytest.mark.integration
-def test_host_write_failure_says_the_reinforcer_command_failed(
-    tmp_path: Path, serial_port
-) -> None:
-    output = tmp_path / "x.okl"
-    serial_port(DyingSerial, read_fails=False, dies_at=CLOCK_START + 0.5)
-
-    assert main(_argv(output, "host")) == 3
-
-    _, kind, operation, _, device_time, cause = _last(output)
-    assert (kind, operation, cause) == ("apparatus_disconnected", "write", NOT_WRITTEN)
-    assert float(device_time) == pytest.approx(CLOCK_START + 0.6 + 1000.0)
-    events = read_log(output).events
-    starts = sum(isinstance(e, ReinforcerStartEvent) for e in events)
-    ends = sum(isinstance(e, ReinforcerEndEvent) for e in events)
-    assert (starts, ends) == (2, 1)  # the second command did not go out
-
-
-@pytest.mark.integration
-def test_host_disconnect_before_any_response_has_no_device_time(
-    tmp_path: Path, serial_port
-) -> None:
-    output = tmp_path / "x.okl"
-    serial_port(DyingSerial, dies_at=CLOCK_START + 0.1)
-
-    assert main(_argv(output, "host")) == 3
-    assert _last(output)[4] == "-"
-
-
-@pytest.mark.integration
 def test_device_disconnect_is_stamped_with_the_last_device_time(
     tmp_path: Path, serial_port, capsys: pytest.CaptureFixture[str]
 ) -> None:
     output = tmp_path / "x.okl"
     port = serial_port(DyingDevice, dies_at=CLOCK_START + 1.2)
 
-    assert main(_argv(output, "device")) == 3
+    assert main(_argv(output)) == 1
 
-    timestamp, kind, operation, host_time, device_time, cause = _last(output)
+    timestamp, kind, operation, host_time, device_time, cause, connection = _last(output)
     assert (kind, operation, cause) == ("apparatus_disconnected", "read", GONE)
+    assert connection == "both"
     log = read_log(output, on_unknown="error")
     last_event = log.events[-1].timestamp
     assert float(timestamp) == float(device_time) == last_event
@@ -175,8 +125,8 @@ def test_device_disconnect_before_any_event_uses_the_session_start(
     # The settle wait before load takes 0.2 s; the first press comes 0.3 s after start.
     serial_port(DyingDevice, dies_at=CLOCK_START + 0.35)
 
-    assert main(_argv(output, "device")) == 3
-    timestamp, kind, _, _, device_time, _ = _last(output)
+    assert main(_argv(output)) == 1
+    timestamp, kind, _, _, device_time, _, _ = _last(output)
     assert kind == "apparatus_disconnected"
     assert float(timestamp) == float(device_time) == DEVICE_START
 
@@ -188,7 +138,7 @@ def test_device_disconnect_while_loading_leaves_no_log(
     output = tmp_path / "x.okl"
     port = serial_port(DyingDevice, dies_at=CLOCK_START + 0.1)
 
-    assert main(_argv(output, "device")) == 3
+    assert main(_argv(output)) == 2
 
     assert not output.exists()
     assert not port.sent("start")
@@ -199,30 +149,26 @@ def test_device_disconnect_while_loading_leaves_no_log(
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("decision", ["host", "device"])
 def test_a_close_that_fails_after_the_disconnect_does_not_hide_it(
-    tmp_path: Path, serial_port, decision: str
+    tmp_path: Path, serial_port
 ) -> None:
     output = tmp_path / "x.okl"
-    serial_port(DyingSerial if decision == "host" else DyingDevice, close_fails_from=1)
+    serial_port(DyingDevice, close_fails_from=1)
 
-    assert main(_argv(output, decision)) == 3
+    assert main(_argv(output)) == 1
     assert _last(output)[1] == "apparatus_disconnected"
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize(
-    ("decision", "cli_close"), [("host", 3), ("device", 2)]  # after the driver's own closes
-)
 def test_a_close_that_fails_without_a_disconnect_is_still_an_error(
-    tmp_path: Path, serial_port, decision: str, cli_close: int
+    tmp_path: Path, serial_port
 ) -> None:
     output = tmp_path / "x.okl"
-    kind = DyingSerial if decision == "host" else DyingDevice
-    serial_port(kind, close_fails_from=cli_close, dies_at=float("inf"))
+    # The second close is the command's, after the driver's own.
+    serial_port(DyingDevice, close_fails_from=2, dies_at=float("inf"))
 
     with pytest.raises(SerialException, match="close failed"):
-        main(_argv(output, decision))
+        main(_argv(output))
 
 
 @pytest.mark.integration
@@ -236,7 +182,7 @@ def test_a_session_that_finishes_has_no_disconnect_line(
 
     assert main(_argv(output, decision)) == 0
     log = read_log(output, on_unknown="error")
-    assert all(r.type != "apparatus_disconnected" for r in log.raw_records)
+    assert not [r for r in log.raw_records if r.type.startswith("apparatus_")]
     assert "#   apparatus_disconnected" in output.read_text(encoding="utf-8")
 
 
@@ -244,4 +190,5 @@ def test_virtual_logs_do_not_declare_the_extension(tmp_path: Path) -> None:
     output = tmp_path / "x.okl"
     argv = ["run", "--schedule", "FR3", "--output", str(output), "--exit-reinforcers", "2"]
     assert main(argv) == 0
-    assert "apparatus_disconnected" not in output.read_text(encoding="utf-8")
+    text = output.read_text(encoding="utf-8")
+    assert "apparatus_" not in text and "undelivered" not in text

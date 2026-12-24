@@ -29,7 +29,7 @@ REINFORCERS = 60
 FAIL_AFTER = 10  # reinforcers of the box that fails
 DEFAULTS = (
     f'[defaults]\nschedule = "CRF"\nexit_reinforcers = {REINFORCERS}\n'
-    "reinforcer_duration = 0.005\nmax_duration = 30\n"
+    "reinforcer_duration = 0.005\nmax_duration = 20\n"
 )
 
 
@@ -120,14 +120,15 @@ def _assert_the_others_finished(running: _Running, state: str) -> None:
         _assert_complete(running, i)
 
 
-def test_a_port_that_closes_stops_only_its_box(eight: _Running) -> None:
+def test_a_port_that_closes_stops_no_box(eight: _Running) -> None:
     eight.fail_midway(eight.levers[0].close)
     eight.press_until(lambda: eight.command.poll() is not None)
 
-    assert eight.command.returncode == 3
-    _assert_the_others_finished(eight, "disconnected")
-    last = read_log(eight.logs[0]).raw_records[-1]
-    assert last.type == "apparatus_disconnected"
+    # Box 0 goes on without its port until its max_duration.
+    assert eight.command.returncode == 0
+    _assert_the_others_finished(eight, "finished")
+    records = read_log(eight.logs[0]).raw_records
+    assert [r.type for r in records].count("apparatus_disconnected") == 1
 
 
 def test_a_box_that_is_killed_stops_only_itself(eight: _Running) -> None:

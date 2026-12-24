@@ -139,16 +139,29 @@ wait
 
 `--reinforcer-port` with `--decision device` is refused with exit status 2, because there the device on `--port` delivers the reinforcers itself.
 
-**When the device is lost.** If the port fails during a session, the log ends with one `apparatus_disconnected` line: what failed (`read` or `write`), the computer's clock, the last device time that arrived, and the error the port raised. After a failed `write`, the last reinforcer command may not have reached the device. With `--reinforcer-port`, `read` means the response device and `write` the feeder; a lost feeder is noticed at the next reinforcer command, not before. A network feeder that vanishes without closing its connection (power or cable lost) is noticed only when the operating system gives up on it; until then the log shows deliveries that did not happen. With `--decision device` the line carries the last device time that arrived, and the device may still be running the schedule; what it did after the disconnect is not in the log. If the port fails before the device has answered `started`, no log is written. Only an error raised by the port counts: a port that stays open and silent looks like a subject that does not respond, so give `--max-duration`.
+**When the port to the device fails.** The session goes on. Its clock, the time-based schedules and the exit condition are not affected, and the command tries to open the same port again every 0.5 s, without a limit. When it succeeds, responses are recorded and reinforcers are sent as before. The log says what happened, one line each time, written at once:
+
+| Line | Meaning |
+|---|---|
+| `apparatus_disconnected` | The port failed: the time, the last device time that arrived, and the error |
+| `apparatus_reconnected` | The port is open again: the time and how many seconds it was gone |
+| `apparatus_resumed` | The first response after that: the device's time, and whether its clock had started again (the device restarted) |
+| `reinforcer_undelivered` | A reinforcer whose command was not sent. It is not sent later, and it counts toward `--exit-reinforcers` |
+
+Responses made while the port was gone are not in the log, so leave that time out of a response rate. The [format reference](https://github.com/OperantKit/session-recorder/blob/main/docs/en/format.md) explains the columns and how to read such a log. At the end, stderr says how often and for how long each port was gone.
+
+- **With `--reinforcer-port`,** only the port that failed is opened again; the other one goes on. A lost feeder is noticed at the next reinforcer command, not before. A network feeder that vanishes without closing its connection (power or cable lost) is noticed only when the operating system gives up on it; until then the log shows deliveries that did not happen.
+- **Give `--max-duration` with `--exit-reinforcers`.** Without responses there are no reinforcers, so while the device stays away such a session does not end. A port that stays open and silent is not taken for a failure, because it looks like a subject that does not respond.
+- **The port name must stay the same.** If the operating system gives the device another name when it is plugged in again, the command does not find it.
+- **With `--decision device`** the command does not reconnect yet. The log ends with `apparatus_disconnected` at the last device time that arrived, and the exit status is `1`. The device may still be running the schedule; what it did after that is not in the log. If the port fails before the device has answered `started`, no log is written and the status is `2`.
 
 **Exit status.**
 
 | Status | Meaning |
 |---|---|
-| `0` | The session ended by its exit condition or `--max-duration` |
-| `1` | Unhandled error (Python traceback) |
+| `0` | The session ended by its exit condition or `--max-duration`, also when a port was gone for some of it |
+| `1` | Unhandled error; stderr names a file with the details. With `--decision device`, also when the port failed during the session (no such file) |
 | `2` | Refused before the session: an invalid option or schedule, a port that cannot be opened, or a schedule the device cannot decide |
-| `3` | The port to the device failed; stderr says whether a log was written and where |
 
 ## Several boxes at once (`run-boxes`)
 

@@ -24,7 +24,6 @@ import operantkit_cli.cli as cli
 from operantkit_cli.cli import main
 from operantkit_cli.reinforcer_port import ReinforcerPort
 
-from .test_disconnect import NOT_WRITTEN, DyingSerial
 from .test_serial_backend import CLOCK_START, FakeSerial
 
 LEVER = "/dev/cu.lever"
@@ -43,10 +42,6 @@ class FakeFeeder(FakeSerial):
 
     def reset_input_buffer(self) -> None:
         raise AssertionError("the reinforcer port's input was discarded")
-
-
-class DyingFeeder(DyingSerial):
-    """A feeder whose writes fail from ``dies_at`` on."""
 
 
 def _argv(output: Path, *extra: str, port: str = LEVER) -> list[str]:
@@ -131,25 +126,6 @@ def test_a_reinforcer_port_that_does_not_open_closes_the_other(
     assert FEEDER in capsys.readouterr().err
     assert ports["lever"].closed
     assert not output.exists()
-
-
-@pytest.mark.integration
-def test_losing_the_reinforcer_port_ends_the_log(
-    tmp_path: Path, ports: dict, capsys: pytest.CaptureFixture[str]
-) -> None:
-    feeder = DyingFeeder(ports["lever"].clock)
-    feeder.read_fails = False
-    ports["feeder"] = feeder
-    output = tmp_path / "x.okl"
-
-    assert main(_argv(output, "--reinforcer-port", FEEDER)) == 3
-
-    last = output.read_text(encoding="utf-8").splitlines()[-1].split("\t")
-    assert (last[1], last[2], last[5]) == ("apparatus_disconnected", "write", NOT_WRITTEN)
-    err = capsys.readouterr().err
-    assert f"reinforcer port: {FEEDER}" in err
-    assert f"the log is valid up to the disconnect: {output}\n" in err
-    assert ports["lever"].closed and feeder.closed
 
 
 @pytest.mark.integration
@@ -252,13 +228,15 @@ def new_pty():
         each.close()
 
 
-def _spawn(output: Path, lever: Pty, feeder: str, n: int) -> subprocess.Popen:
+def _spawn(
+    output: Path, lever: Pty, feeder: str, n: int, max_duration: float = 30
+) -> subprocess.Popen:
     return subprocess.Popen(
         [
             sys.executable, "-m", "operantkit_cli", "run", "--backend", "serial",
             "--port", lever.name, "--reinforcer-port", feeder, "--schedule", "CRF",
             "--output", str(output), "--exit-reinforcers", str(n),
-            "--reinforcer-duration", "0.005", "--max-duration", "30",
+            "--reinforcer-duration", "0.005", "--max-duration", str(max_duration),
         ],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -391,13 +369,13 @@ def _wait_for(condition) -> None:
 def test_a_feeder_that_goes_away_is_not_logged_as_delivering(
     tmp_path: Path, new_pty, tcp_feeder: TcpFeeder, kind: str
 ) -> None:
-    """The first command after the loss ends the session; none is lost silently."""
+    """The first command after the loss is logged as not sent; none is lost silently."""
     lever = new_pty()
     wired = new_pty()
     target = wired.name if kind == "pty" else tcp_feeder.url
     received = wired.lines if kind == "pty" else tcp_feeder.received
     output = tmp_path / "x.okl"
-    run = _spawn(output, lever, target, 1000)
+    run = _spawn(output, lever, target, 1000, max_duration=8)
     sent = 0
     while len(received) < 3:
         assert run.poll() is None and sent < 3000
@@ -414,13 +392,15 @@ def test_a_feeder_that_goes_away_is_not_logged_as_delivering(
     lever.respond(1e3)
 
     _, err = run.communicate(timeout=TIMEOUT_S)
-    assert run.returncode == 3, err
-    types = [r.type for r in read_log(output).raw_records]
-    assert types.count("reinforcer_end") == delivered
-    assert types.count("reinforcer_start") == delivered + 1
-    last = output.read_text(encoding="utf-8").splitlines()[-1].split("\t")
-    assert last[1:3] == ["apparatus_disconnected", "write"]
-    assert f"reinforcer port: {target}" in err
+    assert run.returncode == 0, err
+    records = read_log(output).raw_records
+    starts = [r.args["id"] for r in records if r.type == "reinforcer_start"]
+    assert len(starts) == delivered + 1
+    (gone,) = [r for r in records if r.type == "apparatus_disconnected"]
+    assert (gone.args["operation"], gone.args["connection"]) == ("write", "reinforcers")
+    (lost,) = [r for r in records if r.type == "reinforcer_undelivered"]
+    assert lost.args["id"] == starts[-1]
+    assert f"{target} was disconnected 1 time" in err
 
 
 @pytest.mark.unit
