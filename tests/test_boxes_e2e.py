@@ -42,6 +42,7 @@ class _Running:
     pids: list[int]
     levers: list[Pty]
     logs: list[Path]
+    port: Path  # the device name of box 0; its lever can be exchanged
 
     def press_until(self, done: Callable[[], bool]) -> None:
         """Respond in every box that is still connected until ``done``."""
@@ -62,11 +63,30 @@ class _Running:
         assert not any(_finished(log) for log in self.logs)
         fail()
 
+    def unplug(self) -> None:
+        """Take the device of box 0 away, name and all."""
+        self.levers[0].close()
+        self.port.unlink()
+
+    def next_line(self) -> str:
+        """Return the next line the command prints, while the boxes run."""
+        too_long = threading.Timer(TIMEOUT_S, self.command.kill)
+        too_long.start()
+        try:
+            return self.command.stdout.readline()
+        finally:
+            too_long.cancel()
+
 
 @pytest.fixture
-def eight(tmp_path: Path, new_pty):  # noqa: F811
+def eight(request: pytest.FixtureRequest, tmp_path: Path, new_pty):  # noqa: F811
+    """Eight boxes; a parameter is added to the row of box 0."""
     levers = [new_pty() for _ in range(BOXES)]
-    rows = [_serial_box(f"b{i}", lever.name, f"b{i}.okl") for i, lever in enumerate(levers)]
+    port = tmp_path / "ttyBox0"
+    port.symlink_to(levers[0].name)
+    names = [str(port), *(lever.name for lever in levers[1:])]
+    rows = [_serial_box(f"b{i}", name, f"b{i}.okl") for i, name in enumerate(names)]
+    rows[0] += getattr(request, "param", "")
     command = _boxes(_table(tmp_path, DEFAULTS + "".join(rows)))
     pids: list[int] = []
     too_long = threading.Timer(TIMEOUT_S, command.kill)  # ends ``readline`` below
@@ -76,7 +96,7 @@ def eight(tmp_path: Path, new_pty):  # noqa: F811
         pids += [int(line.split("pid ")[1].split(",")[0]) for line in lines]
         too_long.cancel()
         logs = [tmp_path / f"b{i}.okl" for i in range(BOXES)]
-        yield _Running(command, "".join(lines), pids, levers, logs)
+        yield _Running(command, "".join(lines), pids, levers, logs, port)
     finally:
         too_long.cancel()
         command.kill()
@@ -112,23 +132,52 @@ def _assert_complete(running: _Running, i: int) -> None:
     assert commands == [{"cmd": "reinforcer", "op": 0, "duration": 0.005}] * REINFORCERS
 
 
-def _assert_the_others_finished(running: _Running, state: str) -> None:
-    out = running.started + running.command.stdout.read()
+def _assert_the_others_finished(running: _Running, *states: str, read: str = "") -> None:
+    """Box 0 went through ``states``; ``read`` is what was read since the start."""
+    out = running.started + read + running.command.stdout.read()
     others = {f"b{i}": ["running", "finished"] for i in range(1, BOXES)}
-    assert _states(out) == {"b0": ["running", state], **others}
+    assert _states(out) == {"b0": ["running", *states], **others}
     for i in range(1, BOXES):
         _assert_complete(running, i)
 
 
-def test_a_port_that_closes_stops_no_box(eight: _Running) -> None:
-    eight.fail_midway(eight.levers[0].close)
+@pytest.mark.parametrize("eight", ["exit_time = 8\n"], ids=["exit_time"], indirect=True)
+def test_a_port_that_stays_away_stops_no_box(eight: _Running) -> None:
+    eight.fail_midway(eight.unplug)
+    line = eight.next_line()
+    assert "\tb0\tS-b0\tdisconnected\t" in line and str(eight.port) in line
+    assert not _finished(eight.logs[0])  # the line comes while the box runs
     eight.press_until(lambda: eight.command.poll() is not None)
 
-    # Box 0 goes on without its port until its max_duration.
+    # Box 0 goes on without its port until its exit_time.
     assert eight.command.returncode == 0
-    _assert_the_others_finished(eight, "finished")
+    _assert_the_others_finished(eight, "disconnected", "finished", read=line)
+    assert _finished(eight.logs[0])
     records = read_log(eight.logs[0]).raw_records
-    assert [r.type for r in records].count("apparatus_disconnected") == 1
+    assert records[-1].timestamp - records[0].timestamp == pytest.approx(8, abs=0.5)
+    kinds = [record.type for record in records]
+    assert kinds.count("apparatus_disconnected") == 1
+    assert "apparatus_reconnected" not in kinds
+    assert FAIL_AFTER <= kinds.count("reinforcer_start") < REINFORCERS
+
+
+def test_a_port_that_comes_back_is_used_again(eight: _Running, new_pty) -> None:  # noqa: F811
+    eight.fail_midway(eight.unplug)
+    gone = eight.next_line()
+    first, eight.levers[0] = eight.levers[0], new_pty()
+    eight.port.symlink_to(eight.levers[0].name)
+    eight.press_until(lambda: eight.command.poll() is not None)
+
+    assert eight.command.returncode == 0
+    _assert_the_others_finished(eight, "disconnected", "reconnected", "finished", read=gone)
+    # Box 0, too, got to its number of reinforcers, the last ones by the new port.
+    assert _finished(eight.logs[0])
+    kinds = [record.type for record in read_log(eight.logs[0]).raw_records]
+    assert kinds.count("apparatus_disconnected") == kinds.count("apparatus_reconnected") == 1
+    assert kinds.count("reinforcer_start") == kinds.count("reinforcer_end") == REINFORCERS
+    sent = len(first.lines) + len(eight.levers[0].lines)
+    assert eight.levers[0].lines
+    assert REINFORCERS - kinds.count("reinforcer_undelivered") - 1 <= sent <= REINFORCERS
 
 
 def test_a_box_that_is_killed_stops_only_itself(eight: _Running) -> None:

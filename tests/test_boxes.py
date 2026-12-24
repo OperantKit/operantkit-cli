@@ -358,7 +358,10 @@ def test_a_box_whose_port_is_lost_goes_on_like_the_others(
     _press(run, levers)
     out, err = run.communicate()
     assert run.returncode == 0, err
-    assert _states(out) == {"a": ["running", "finished"], "b": ["running", "finished"]}
+    assert _states(out) == {
+        "a": ["running", "disconnected", "finished"],
+        "b": ["running", "finished"],
+    }
     kinds = [r.type for r in read_log(tmp_path / "a.okl").raw_records]
     assert kinds.count("apparatus_disconnected") == 1
     assert _starts(tmp_path / "b.okl") == 10

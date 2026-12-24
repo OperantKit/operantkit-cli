@@ -1,8 +1,9 @@
 """``operant run-boxes``: one ``operant run`` process per operant box.
 
 The table is a TOML file with one ``[[box]]`` per box. Every session is its
-own process, so a box that is lost or killed does not stop the others, and
-the boxes go on if this command itself is killed.
+own process, so a box that fails or is killed does not stop the others, and
+the boxes go on if this command itself is killed. A box whose port fails goes
+on as well; that it did, and when the port is back, is read from its log.
 
 A box is started in two steps. Its process checks its options, opens its
 ports and prints ``ready``; when every box is ready, each is told ``start``.
@@ -24,6 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Any, TextIO
 
+from .port_watch import PortWatch
 from .reinforcer_port import DEFAULT_BAUD
 
 READY = "ready"
@@ -61,7 +63,7 @@ _REQUIRED = ("name", "subject", "output")
 _ALTERNATIVES = (("schedule", "schedule_file"), ("exit_time", "exit_reinforcers"))
 
 # Exit statuses, those of ``operant run`` where they mean the same.
-_FINISHED, _FAILED, _REFUSED, _DISCONNECTED, _INTERRUPTED = 0, 1, 2, 3, 130
+_FINISHED, _FAILED, _REFUSED, _INTERRUPTED = 0, 1, 2, 130
 
 
 @dataclass(frozen=True)
@@ -91,6 +93,7 @@ class _Session:
     box: Box
     process: subprocess.Popen
     stderr: IO[bytes] = field(repr=False)
+    ports: PortWatch = field(repr=False)
 
     def messages(self) -> list[str]:
         self.stderr.seek(0)
@@ -318,7 +321,9 @@ def _open(box: Box) -> _Session:
         # interrupt, from ``_watch``, and goes on if the terminal closes.
         start_new_session=_POSIX,
     )
-    return _Session(box, process, stderr)
+    options = box.options
+    ports = PortWatch(Path(options["output"]), options.get("port"), options.get("reinforcer_port"))
+    return _Session(box, process, stderr, ports)
 
 
 def _give_up(sessions: Sequence[_Session]) -> None:
@@ -388,7 +393,7 @@ def _start(session: _Session) -> None:
 
 
 def _watch(sessions: Sequence[_Session]) -> int:
-    """Start the sessions, report each one's end, and return the exit status."""
+    """Start the sessions, report what happens to them, and return the exit status."""
     left = list(sessions)
     to_start = list(sessions)
     to_report = list(sessions)
@@ -403,7 +408,11 @@ def _watch(sessions: Sequence[_Session]) -> int:
                 session = to_report.pop(0)
                 log = f"log {session.box.options['output']}"
                 _report(session.box, "running", f"pid {session.process.pid}, {log}")
-            for session in [s for s in left if s.process.poll() is not None]:
+            ended = [s for s in left if s.process.poll() is not None]
+            for session in left:  # after ``poll``, so that the log of an ended one is whole
+                for state, detail in session.ports.changes():
+                    _report(session.box, state, detail)
+            for session in ended:
                 ends.append(_report_end(session, interrupted))
                 left.remove(session)
             time.sleep(_POLL_S)
@@ -417,10 +426,7 @@ def _watch(sessions: Sequence[_Session]) -> int:
             interrupted = True
     if interrupted:
         return _INTERRUPTED
-    failed = [end for end in ends if end != _FINISHED]
-    if not failed:
-        return _FINISHED
-    return _DISCONNECTED if set(failed) == {_DISCONNECTED} else _FAILED
+    return _FINISHED if all(end == _FINISHED for end in ends) else _FAILED
 
 
 def _report_end(session: _Session, interrupted: bool) -> int:
@@ -429,14 +435,11 @@ def _report_end(session: _Session, interrupted: bool) -> int:
     if code == _FINISHED:
         _report(session.box, "finished", log)
         return code
-    if code == _DISCONNECTED:
-        _report(session.box, "disconnected", log)
-    elif interrupted:
+    if interrupted:
         _report(session.box, "interrupted", log)
         return code  # its messages are only the traceback of the interrupt
-    else:
-        how = f"ended by signal {-code}" if code < 0 else f"exit status {code}"
-        _report(session.box, "error", f"{how}, {log}")
+    how = f"ended by signal {-code}" if code < 0 else f"exit status {code}"
+    _report(session.box, "error", f"{how}, {log}")
     for line in session.messages():
         text = line.removeprefix("operant: ")
         _say(f"operant: box {session.box.options['name']}: {text}", sys.stderr)

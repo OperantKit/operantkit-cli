@@ -139,6 +139,7 @@ wait
 
 `--reinforcer-port` with `--decision device` is refused with exit status 2, because there the device on `--port` delivers the reinforcers itself.
 
+<a id="when-the-port-fails"></a>
 **When the port to the device fails.** The session goes on. Its clock, the time-based schedules and the exit condition are not affected, and the command tries to open the same port again every 0.5 s, without a limit. When it succeeds, responses are recorded and reinforcers are sent as before. The log says what happened, one line each time, written at once:
 
 | Line | Meaning |
@@ -170,7 +171,7 @@ Responses made while the port was gone are not in the log, so leave that time ou
 | Status | Meaning |
 |---|---|
 | `0` | The session ended by its exit condition or `--max-duration`, also when a port was gone for some of it |
-| `1` | Unhandled error; stderr names a file with the details. |
+| `1` | Unhandled error; stderr names a file with the details |
 | `2` | Refused before the session: an invalid option or schedule, a port that cannot be opened, or a schedule the device cannot decide |
 
 ## Several boxes at once (`run-boxes`)
@@ -219,11 +220,19 @@ To try it without a device, replace each `port` line with `backend = "virtual"`.
 `[defaults]` takes every key except `name`, `subject`, and `output`. Paths are relative to the directory of the table.
 
 - **All or none at the start.** Every box is checked, and its ports are opened, before any session starts. If one box is wrong, no box starts and no log is written; stderr names every wrong box. (A device with `decision = "device"` can still refuse its schedule after the start; that box then ends with `error`.) An `output` that exists already is refused, so give new paths for each day.
-- **Independent afterwards.** Each box is an `operant run` process of its own. A box that is lost or fails does not stop the others, and the boxes go on to their end if `run-boxes` itself is killed or its terminal is closed. The sessions start one after the other without waiting, but not at the same instant; each log has its own `session_start`.
-- **States.** One tab-separated line per change: time, box, subject, state, details. The states are `running`, `finished`, `disconnected` (the port failed), `error`, and `interrupted`. What a failed box said goes to stderr with its name.
+- **Independent afterwards.** Each box is an `operant run` process of its own. A box that fails does not stop the others, and the boxes go on to their end if `run-boxes` itself is killed or its terminal is closed. The sessions start one after the other without waiting, but not at the same instant; each log has its own `session_start`.
+- **States.** One tab-separated line per change: time, box, subject, state, details. The states are `running`, `disconnected`, `reconnected`, `finished`, `error`, and `interrupted`. What a failed box said goes to stderr with its name.
+- **A port that fails.** The box goes on to its exit condition and tries to open the port again, as `operant run` does (see [When the port to the device fails](#when-the-port-fails)). `run-boxes` prints `disconnected` when the port is gone and `reconnected` when it is open again, with the port and how long it was gone:
+
+  ```text
+  09:41:10	box1	R01	disconnected	/dev/cu.usbmodem1: trying to open it again
+  09:41:13	box1	R01	reconnected	/dev/cu.usbmodem1: gone for 2.5 s
+  ```
+
+  These lines are read from the log of the box, so nothing is lost if nobody watches the screen. A box with `exit_reinforcers` needs `max_duration` too, or it does not end while its device stays away.
 - **Stopping.** Ctrl-C ends every box, and their logs stop where they were. To end one box only, use `kill -INT` with its `pid`.
 - **One feeder for several boxes.** Give them the same `reinforcer_port`, at one baud rate (see "Two subjects, one feeder").
-- **Exit status.** `0`: every box finished. `2`: no box was started. `3`: every box that did not finish was `disconnected`. `1`: a box ended with an error. `130`: Ctrl-C.
+- **Exit status.** `0`: every box finished, also when a port was gone for some of the time. `1`: a box ended with an error. `2`: no box was started. `130`: Ctrl-C.
 
 A box that is not in the table can still be run by hand with `operant run` at the same time.
 
@@ -267,6 +276,7 @@ The columns are the median, the minimum, and the maximum over the repetitions. W
   | 8 | 40,278 | 1.9 ms | 4.18 ms (4.17, 2.48, 4.33) | 33.7 ms |
 
   The 99th percentile with 8 boxes was 0.02 ms lower than with one, which is less than the runs differ among themselves: no effect of 8 boxes was seen. The tail was longer in earlier runs, one per number of boxes, at a load average of 4 to 7: the 99th percentile was 15 ms with one box and 10 ms with 8; with 16 boxes it was 18 ms, and 0.21 % of the delays were longer than 100 ms. These times do not include USB, the device's firmware, or the feeder, and no real device, other schedule, or longer session was measured. Measure on your own computer before you rely on a delay.
+- **Several boxes and real USB devices.** That one box can lose its port and get it back while seven others run was tried on pseudo-terminals, not by pulling the cable of a real device.
 - **Step limit.** Each response and each reinforcer delivery is one loop step. With `--exit-time`, the default limit is set from the session time and the response rate, so the time limit ends the session. With `--exit-reinforcers`, the default limit is 1,000,000 steps, which stops a schedule that never delivers a reinforcer (for example `EXT`). A session that reaches the limit stops with `RuntimeError: drive: did not finish within N steps` and leaves a partial log; give a larger `--max-steps N` if needed. With `--backend serial` every idle poll is also a step, so there is no default limit; the exit condition and `--max-duration` end the session (with a schedule that never delivers a reinforcer, such as `EXT`, and `--exit-reinforcers`, give `--max-duration`).
 - **Fleshler–Hoffman only.** `@algorithm("arithmetic")` is rejected with an error.
 - **Virtual times are simulated.** With `--backend virtual`, times in the log are session time on a simulated clock, not wall-clock time.
