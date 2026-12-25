@@ -171,7 +171,7 @@ Responses made while the port was gone are not in the log, so leave that time ou
 | Status | Meaning |
 |---|---|
 | `0` | The session ended by its exit condition or `--max-duration`, also when a port was gone for some of it |
-| `1` | Unhandled error; stderr names a file with the details |
+| `1` | Unhandled error; stderr names the diagnostic bundle (see [When the command fails](#when-the-command-fails)) |
 | `2` | Refused before the session: an invalid option or schedule, a port that cannot be opened, or a schedule the device cannot decide |
 
 ## Several boxes at once (`run-boxes`)
@@ -264,6 +264,45 @@ The columns are the median, the minimum, and the maximum over the repetitions. W
 - **Sessions that do not finish.** A repetition that reaches the step limit is counted in a `did not finish: K of N runs` line and left out of the table. With `--exit-reinforcers` and no `--max-steps`, the limit is 100,000 steps per repetition, a tenth of a real run's, so a schedule that never delivers a reinforcer (for example `EXT`) is reported in seconds. The exit status is 2 when no repetition finished, and 0 otherwise.
 - **The subject is a model.** The virtual subject responds at a constant Poisson rate (`--virtual-rate-hz`, default 1 response per second per operandum) and does not learn: its rate does not change with reinforcement, extinction, or the schedule. An animal's rate changes during a session and differs between schedules, so the table shows what the schedule program delivers at that rate, not what a subject will do. Set `--virtual-rate-hz` to the rate you expect. With a ratio schedule and `--exit-reinforcers`, the session length, less the reinforcer deliveries, is inversely proportional to the rate; with an interval schedule and `--exit-time`, it hardly changes.
 
+## When the command fails
+
+An error that `operant` does not handle ends the command with status `1`. stderr gets two lines, and the details, including the Python traceback, go to one JSON file, the diagnostic bundle:
+
+```text
+operant: internal error: RuntimeError: drive: did not finish within 3 steps
+operant: diagnostic bundle: ~/.operantkit/crash/20261125T134706Z-32644.json
+```
+
+The events written before the failure stay in the log at `--output`. No bundle is written for status `2`, for Ctrl-C, for an error while Python imports the packages, or when Python code calls `operantkit_cli.cli.main([...])`.
+
+With `run-boxes`, each box that fails this way writes a bundle of its own. The two lines on stderr then name the box, and the bundle holds the `operant run` command of that box.
+
+**Where it is written.** `~/.operantkit/crash/<UTC time>-<process ID>.json`, or the directory in the environment variable `OPERANTKIT_CRASH_DIR`. If that directory cannot be written, the bundle goes to `operantkit-crash/` in the temporary directory; if that fails too, the traceback is printed on stderr instead. Bundles are never sent anywhere and never deleted by the command.
+
+**What it contains.**
+
+| Key | Content |
+|---|---|
+| `bundle_format` | Version of this format (`1`) |
+| `created_utc` | When the bundle was written (UTC) |
+| `exception` | Type, message, and traceback lines |
+| `python` | Version, implementation, and path of the interpreter |
+| `platform` | Operating system and machine type |
+| `packages` | Versions of operantkit-cli, its dependencies, and related packages (`null` if not installed) |
+| `argv` | The command as given, including the schedule, the output path, `--name`, `--subject`, `--box`, and `--port` |
+| `cwd` | The directory the command ran in |
+
+The log is not included, and neither are environment variables.
+
+**Personal information.** The home directory is written as `~`, and the file can be read only by your account (on Windows, the permissions of the directory apply). Everything else is kept as it is. Read the file before you share it, and look for names or codes of people and animals in `--name` and `--subject`, in annotations in the schedule, in the exception message, and in paths outside the home directory (for example a lab's shared drive).
+
+**Reporting a problem.** Issues are public.
+
+1. Open the file named on stderr, and replace what should not be public (for example with `REDACTED`).
+2. Open a [new issue](https://github.com/OperantKit/operantkit-cli/issues/new), and write what you ran and what you expected.
+3. Paste the contents of the file into a code block that starts with ```` ```json ````.
+4. If the failure also happens with `--backend virtual`, say so and give that command; it can be rerun without your device. Do not attach a subject's log.
+
 ## Limitations
 
 - **The virtual subject does not learn.** It responds at a constant Poisson rate and does not change with reinforcement, so a virtual log shows what the schedule program delivers, not what an animal would do.
@@ -277,7 +316,7 @@ The columns are the median, the minimum, and the maximum over the repetitions. W
 
   The 99th percentile with 8 boxes was 0.02 ms lower than with one, which is less than the runs differ among themselves: no effect of 8 boxes was seen. The tail was longer in earlier runs, one per number of boxes, at a load average of 4 to 7: the 99th percentile was 15 ms with one box and 10 ms with 8; with 16 boxes it was 18 ms, and 0.21 % of the delays were longer than 100 ms. These times do not include USB, the device's firmware, or the feeder, and no real device, other schedule, or longer session was measured. Measure on your own computer before you rely on a delay.
 - **Several boxes and real USB devices.** That one box can lose its port and get it back while seven others run was tried on pseudo-terminals, not by pulling the cable of a real device.
-- **Step limit.** Each response and each reinforcer delivery is one loop step. With `--exit-time`, the default limit is set from the session time and the response rate, so the time limit ends the session. With `--exit-reinforcers`, the default limit is 1,000,000 steps, which stops a schedule that never delivers a reinforcer (for example `EXT`). A session that reaches the limit stops with `RuntimeError: drive: did not finish within N steps` and leaves a partial log; give a larger `--max-steps N` if needed. With `--backend serial` every idle poll is also a step, so there is no default limit; the exit condition and `--max-duration` end the session (with a schedule that never delivers a reinforcer, such as `EXT`, and `--exit-reinforcers`, give `--max-duration`).
+- **Step limit.** Each response and each reinforcer delivery is one loop step. With `--exit-time`, the default limit is set from the session time and the response rate, so the time limit ends the session. With `--exit-reinforcers`, the default limit is 1,000,000 steps, which stops a schedule that never delivers a reinforcer (for example `EXT`). A session that reaches the limit stops with `RuntimeError: drive: did not finish within N steps` (status `1`, with a diagnostic bundle) and leaves a partial log; give a larger `--max-steps N` if needed. With `--backend serial` every idle poll is also a step, so there is no default limit; the exit condition and `--max-duration` end the session (with a schedule that never delivers a reinforcer, such as `EXT`, and `--exit-reinforcers`, give `--max-duration`).
 - **Fleshler–Hoffman only.** `@algorithm("arithmetic")` is rejected with an error.
 - **Virtual times are simulated.** With `--backend virtual`, times in the log are session time on a simulated clock, not wall-clock time.
 
