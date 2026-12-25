@@ -33,8 +33,12 @@ jobs:
         python-version: ["3.11"]
         experimental: [false]
         include:
-          # 3.12 is optional: a failure here does not fail the workflow.
+          # 3.12 to 3.14 are optional: a failure here does not fail the workflow.
           - python-version: "3.12"
+            experimental: true
+          - python-version: "3.13"
+            experimental: true
+          - python-version: "3.14"
             experimental: true
     continue-on-error: ${{ matrix.experimental }}
     steps:
