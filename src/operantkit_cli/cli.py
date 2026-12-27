@@ -97,6 +97,7 @@ from .dry_run import (
 from .options import REINFORCER_EXIT_MAX_STEPS as _REINFORCER_EXIT_MAX_STEPS
 from .options import TableRunParser, add_run_arguments, build_parser
 from .reinforcer_port import DEFAULT_BAUD, ReinforcerPort
+from .session_log import LogIncompleteError, session_log
 
 try:
     import fcntl
@@ -118,6 +119,7 @@ _LOCK_UNSUPPORTED = frozenset(
 )
 
 # Exit statuses of ``operant run`` (0 = finished, 1 = an unhandled error).
+EXIT_FAILURE = 1
 EXIT_USAGE = 2
 
 
@@ -235,12 +237,18 @@ def run_device(args: argparse.Namespace, port) -> int:
     line carries the device's time. The session goes on when the port fails
     or the device restarts or is stopped; ``DeviceLog`` writes that down.
     """
+    with contextlib.ExitStack() as until_written:
+        return _run_device(args, port, until_written)
+
+
+def _run_device(args: argparse.Namespace, port, until_written: contextlib.ExitStack) -> int:
     schedule = _device_schedule(args)
     clock = _serial_clock()
     logs: list[DeviceLog] = []
 
     def on_start(session_start: float, firmware: str | None) -> None:
-        okl = OklSink(args.output)
+        # Not before the device has started: a refused schedule leaves no trace.
+        okl = until_written.enter_context(session_log(args.output, background=True))
         okl.write_header(
             session_name=args.name,
             clock_type=DEVICE_CLOCK_TYPE,
@@ -449,7 +457,17 @@ def run(
     ``reinforcer_port`` the one for the reinforcer commands when it is not
     ``port``. When either fails, the session goes on to its exit condition
     while ``drive`` reopens the port, and the log says what was lost.
+
+    With a port, another thread writes the log, so that the disk holds up
+    neither the responses nor the reinforcer commands.
     """
+    with session_log(args.output, background=port is not None) as sink:
+        return _run(args, schedule, exit_condition, port, reinforcer_port, sink)
+
+
+def _run(
+    args: argparse.Namespace, schedule, exit_condition, port, reinforcer_port, sink: OklSink
+) -> int:
     codebook = None
     ports: dict[str, str] = {}
     if port is None:
@@ -481,7 +499,6 @@ def run(
 
     metadata = {**metadata, **_box_metadata(args)}
     start = clock()
-    sink = OklSink(args.output)
     sink.write_header(
         session_name=args.name,
         subject_id=args.subject,
@@ -653,6 +670,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     status = EXIT_USAGE
             else:
                 status = run(args, schedule, exit_condition, port, reinforcer_port)
+        except LogIncompleteError as exc:
+            print(exc, file=sys.stderr)
+            status = EXIT_FAILURE
         finally:
             # ``drive`` closes the ports when it returns; this covers a failure
             # before the loop starts (closing pyserial twice is harmless).

@@ -166,12 +166,14 @@ Responses made while the port was gone are not in the log, so leave that time ou
 - **Give `--max-duration`** here too. A device that restarted and is never started again keeps the session open, and so does one that finished during the outage but leaves reinforcers out of its `report`, for example those of FT.
 - If the port fails before the device has answered `started`, there is no session yet: no log is written and the exit status is `2`.
 
+**When the disk is slow or full.** With `--backend serial`, another thread writes the log, so a busy disk delays neither the responses nor the reinforcers. If the log cannot be written, stderr says so at once, the session goes on, and the lines are kept in memory and written as soon as that is possible. At the end the command tries for 5 more seconds; if lines are still missing, it says how many and exits with status `1`. If the process is killed or the computer goes down, the lines that were not written yet are lost: normally the last few milliseconds, more while the disk is busy or full.
+
 **Exit status.**
 
 | Status | Meaning |
 |---|---|
 | `0` | The session ended by its exit condition or `--max-duration`, also when a port was gone for some of it |
-| `1` | Unhandled error; stderr names the diagnostic bundle (see [When the command fails](#when-the-command-fails)) |
+| `1` | Unhandled error; stderr names the diagnostic bundle (see [When the command fails](#when-the-command-fails)). Also when the session ended but part of the log could not be written; there is no bundle then |
 | `2` | Refused before the session: an invalid option or schedule, a port that cannot be opened, or a schedule the device cannot decide |
 
 ## Several boxes at once (`run-boxes`)
@@ -221,7 +223,7 @@ To try it without a device, replace each `port` line with `backend = "virtual"`.
 
 - **All or none at the start.** Every box is checked, and its ports are opened, before any session starts. If one box is wrong, no box starts and no log is written; stderr names every wrong box. (A device with `decision = "device"` can still refuse its schedule after the start; that box then ends with `error`.) An `output` that exists already is refused, so give new paths for each day.
 - **Independent afterwards.** Each box is an `operant run` process of its own. A box that fails does not stop the others, and the boxes go on to their end if `run-boxes` itself is killed or its terminal is closed. The sessions start one after the other without waiting, but not at the same instant; each log has its own `session_start`.
-- **States.** One tab-separated line per change: time, box, subject, state, details. The states are `running`, `disconnected`, `reconnected`, `finished`, `error`, and `interrupted`. What a failed box said goes to stderr with its name.
+- **States.** One tab-separated line per change: time, box, subject, state, details. The states are `running`, `disconnected`, `reconnected`, `log-failing`, `log-recovered`, `finished`, `error`, and `interrupted`. `log-failing` means that the log cannot be written for now (see "When the disk is slow or full"); on Windows it is not shown. What a failed box said goes to stderr with its name.
 - **A port that fails.** The box goes on to its exit condition and tries to open the port again, as `operant run` does (see [When the port to the device fails](#when-the-port-fails)). `run-boxes` prints `disconnected` when the port is gone and `reconnected` when it is open again, with the port and how long it was gone:
 
   ```text

@@ -27,6 +27,7 @@ from typing import IO, Any, TextIO
 
 from .port_watch import PortWatch
 from .reinforcer_port import DEFAULT_BAUD
+from .session_log import FAILING, RECOVERED
 
 READY = "ready"
 START = "start"
@@ -65,6 +66,8 @@ _ALTERNATIVES = (("schedule", "schedule_file"), ("exit_time", "exit_reinforcers"
 # Exit statuses, those of ``operant run`` where they mean the same.
 _FINISHED, _FAILED, _REFUSED, _INTERRUPTED = 0, 1, 2, 130
 
+_READ_AT_ONCE = 1 << 20  # bytes; a line longer than this is not one of ours
+
 
 @dataclass(frozen=True)
 class Box:
@@ -94,6 +97,27 @@ class _Session:
     process: subprocess.Popen
     stderr: IO[bytes] = field(repr=False)
     ports: PortWatch = field(repr=False)
+
+    said: int = field(default=0, repr=False)  # bytes of ``stderr`` that were looked at
+
+    def log_changes(self) -> list[tuple[str, str]]:
+        """Return what the session has said about its log since the last call.
+
+        Not on Windows, where reading the file would move the place at which
+        the session writes to it.
+        """
+        if not hasattr(os, "pread"):
+            return []
+        new = os.pread(self.stderr.fileno(), _READ_AT_ONCE, self.said)
+        whole = new[: new.rfind(b"\n") + 1]
+        self.said += len(whole)
+        found = []
+        for line in whole.decode("utf-8", errors="replace").splitlines():
+            if line.startswith(FAILING):
+                found.append(("log-failing", line.removeprefix(FAILING)))
+            elif line.startswith(RECOVERED):
+                found.append(("log-recovered", f"log {self.box.options['output']}"))
+        return found
 
     def messages(self) -> list[str]:
         self.stderr.seek(0)
@@ -410,7 +434,7 @@ def _watch(sessions: Sequence[_Session]) -> int:
                 _report(session.box, "running", f"pid {session.process.pid}, {log}")
             ended = [s for s in left if s.process.poll() is not None]
             for session in left:  # after ``poll``, so that the log of an ended one is whole
-                for state, detail in session.ports.changes():
+                for state, detail in session.log_changes() + session.ports.changes():
                     _report(session.box, state, detail)
             for session in ended:
                 ends.append(_report_end(session, interrupted))

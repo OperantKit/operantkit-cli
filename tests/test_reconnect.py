@@ -401,7 +401,7 @@ def test_a_kill_during_the_outage_leaves_the_disconnect_in_the_log(
     assert output.read_text(encoding="utf-8").endswith("\n")
 
 
-def test_the_disconnect_is_written_before_the_session_goes_on(
+def test_the_disconnect_is_written_without_a_later_line(
     tmp_path: Path, bench: Bench, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """No line about the port waits for a later one."""
@@ -411,7 +411,7 @@ def test_the_disconnect_is_written_before_the_session_goes_on(
     def record(self: OklSink, line: str) -> None:
         append(self, line)
         kind = line.split("\t")[1]
-        assert self.output_path.read_text(encoding="utf-8").endswith(line + "\n")
+        _wait_for(lambda: self.output_path.read_text("utf-8").endswith(line + "\n"))
         order.append(kind)
 
     monkeypatch.setattr(OklSink, "_append", record)
