@@ -60,7 +60,7 @@ from experiment_core import (
     ReinforcerStartEvent,
     TimeLimitExit,
 )
-from experiment_io import DeviceDisconnected, drive
+from experiment_io import DeviceDisconnected, drive, host_clock
 from experiment_io.device import (
     DEVICE_CLOCK_TYPE,
     DeviceEvent,
@@ -402,7 +402,7 @@ def _close_ports(ports: Sequence, *, ignore_errors: bool) -> None:
 
 def _serial_clock() -> Callable[[], float]:
     """Return the session clock of the serial backend."""
-    return time.monotonic
+    return host_clock()
 
 
 def _build_virtual_operanda(schedule, args: argparse.Namespace, clock: ManualClock) -> list:
@@ -497,7 +497,7 @@ def _run(
         reinforcers = [
             SerialReinforcer(commands_to, i, reopen=reopen_commands) for i in range(len(operanda))
         ]
-        clock_type = "monotonic"
+        clock_type = "perf_counter" if clock is time.perf_counter else "monotonic"
         metadata = {"dsl": args.schedule, "backend": "serial", "decision": "host"}
         if reinforcer_port is not None:
             metadata["reinforcer_port"] = args.reinforcer_port
