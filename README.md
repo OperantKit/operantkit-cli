@@ -86,7 +86,7 @@ To plot or analyze the log, use [session-analyzer](https://github.com/OperantKit
 | `--max-steps N` | derived | Upper limit on loop steps (see Limitations) |
 | `--max-duration SEC` | none | Optional limit on wall time |
 
-**Concurrent schedules.** Each component of `Conc(...)` gets its own virtual operandum (the lever or key the subject responds on), with an independent responder seeded `--seed`, `--seed + 1`, and so on.
+**Concurrent schedules.** Each component of `Conc(...)` gets its own operandum (the lever or key the subject responds on). With the virtual subject, each operandum has an independent responder seeded `--seed`, `--seed + 1`, and so on. With `--backend serial`, one device carries all of them (see [below](#concurrent-on-a-serial-port)).
 
 **Reproducible VI, VR, and VT values.** Variable values follow the Fleshler and Hoffman (1962) progression. `--seed` seeds only the subject; to fix the schedule values, seed them in the expression:
 
@@ -107,6 +107,14 @@ computer -> device   {"cmd": "reinforcer", "op": 0, "duration": 0.5}
 ```bash
 operant run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
     --output crf.okl --exit-reinforcers 20
+```
+
+<a id="concurrent-on-a-serial-port"></a>
+With a concurrent schedule, `op` says which operandum: 0 for the first component of `Conc(...)`, 1 for the second, and so on. The device puts the number in each response, and gets it back in the command for the reinforcer of that component. All operanda are on `--port`, and all commands go to that port or to `--reinforcer-port`. A response whose `op` belongs to no component is not recorded; stderr says so once for each such `op`.
+
+```bash
+operant run --backend serial --port /dev/cu.usbmodem1 --schedule "Conc(VI30s, VI60s, COD=2s)" \
+    --output conc.okl --exit-time 1800
 ```
 
 Lines that arrived before the session starts are discarded. Session times are the computer's receipt times; the device's `ts` is written in the `device_time` column of `response`, as a record only. The header has `clock_type = "monotonic"`, `backend = "serial"`, and `session_start` (the clock reading at the start; event times are on the same clock, so subtract it for times from the session start). Commands that a particular device needs before or after a session (for example to start or stop it) are not sent.
@@ -308,7 +316,7 @@ The log is not included, and neither are environment variables.
 ## Limitations
 
 - **The virtual subject does not learn.** It responds at a constant Poisson rate and does not change with reinforcement, so a virtual log shows what the schedule program delivers, not what an animal would do.
-- **Serial: one operandum.** `--backend serial` rejects concurrent schedules, because every operandum would share one port. The hardware-in-the-loop backend of experiment-io cannot be selected from this command.
+- **Serial: one port for all operanda.** With a concurrent schedule, the responses of every operandum come from `--port`; operanda on separate ports cannot be combined into one session. `--decision device` does not take concurrent schedules. This was tried on simulated devices, not with a real board that has two operanda. The hardware-in-the-loop backend of experiment-io cannot be selected from this command.
 - **Delay with several boxes.** With the default `--decision host`, all boxes share the computer, so the delay from a response to the reinforcer command can grow with their number. Measured with `run-boxes` on pseudo-terminals (`CRF`, 10-minute sessions, three runs each, 8-core Apple M1, macOS, Python 3.11, other programs running with a load average of 1.6 to 4.4):
 
   | Boxes | Responses | Median | 99th percentile (each run) | Longest |

@@ -69,7 +69,11 @@ from experiment_io.device import (
     device_schedule_from_spec,
     drive_device,
 )
-from experiment_io.hw.backends.serial import SerialOperandum, SerialReinforcer
+from experiment_io.hw.backends.serial import (
+    MultiSerialOperandum,
+    SerialOperandum,
+    SerialReinforcer,
+)
 from experiment_io.hw.backends.virtual import (
     ManualClock,
     MultiVirtualOperandum,
@@ -172,7 +176,7 @@ def _check_values(args: argparse.Namespace) -> None:
             raise ValueError(f"{flag} must be >= 1")
 
 
-def _check_backend(args: argparse.Namespace, schedule) -> None:
+def _check_backend(args: argparse.Namespace) -> None:
     """Reject backend options that do not fit together or with the schedule."""
     if args.backend == "virtual":
         for flag, value in (
@@ -203,14 +207,6 @@ def _check_backend(args: argparse.Namespace, schedule) -> None:
                 "reinforcer command; run it with --decision host"
             )
         _device_schedule(args)  # refuses before the port is opened
-        return
-    if isinstance(schedule, Concurrent):
-        # One port carries every operandum, and each SerialOperandum drops
-        # the lines of the other operanda, so components would lose responses.
-        raise ValueError(
-            "--backend serial does not support concurrent schedules yet; "
-            "use a single-operandum schedule"
-        )
 
 
 def _device_schedule(args: argparse.Namespace) -> dict:
@@ -427,6 +423,17 @@ def _build_virtual_operanda(schedule, args: argparse.Namespace, clock: ManualClo
     return [VirtualOperandum(0, subject, clock)]
 
 
+def _build_serial_operanda(schedule, port, reopen: Callable[[], object]) -> list:
+    """Build one operandum per schedule component, all read from ``port``.
+
+    The device's ``op`` is the place of the component in the expression,
+    from 0. Any other schedule gets the single operandum 0.
+    """
+    if isinstance(schedule, Concurrent):
+        return MultiSerialOperandum(port, len(schedule.components), reopen=reopen).split()
+    return [SerialOperandum(port, 0, reopen=reopen)]
+
+
 def _max_steps(args: argparse.Namespace, n_operanda: int) -> int:
     """Return the step cap for ``drive``.
 
@@ -479,14 +486,17 @@ def _run(
     else:
         clock = _serial_clock()
         reopen = functools.partial(_open_port, args)
-        operanda = [SerialOperandum(port, 0, reopen=reopen)]
+        operanda = _build_serial_operanda(schedule, port, reopen)
         if reinforcer_port is None:
             ports = {"both": args.port}
-            reinforcers = [SerialReinforcer(port, 0, reopen=reopen)]
+            commands_to, reopen_commands = port, reopen
         else:
             ports = {"responses": args.port, "reinforcers": args.reinforcer_port}
-            reopen_reinforcer = functools.partial(_open_reinforcer_port, args)
-            reinforcers = [SerialReinforcer(reinforcer_port, 0, reopen=reopen_reinforcer)]
+            commands_to = reinforcer_port
+            reopen_commands = functools.partial(_open_reinforcer_port, args)
+        reinforcers = [
+            SerialReinforcer(commands_to, i, reopen=reopen_commands) for i in range(len(operanda))
+        ]
         clock_type = "monotonic"
         metadata = {"dsl": args.schedule, "backend": "serial", "decision": "host"}
         if reinforcer_port is not None:
@@ -603,7 +613,7 @@ def _check_run(args: argparse.Namespace) -> tuple:
     _check_values(args)
     if args.dry_run:
         _check_dry_run(args)
-    _check_backend(args, schedule)
+    _check_backend(args)
     return schedule, exit_condition
 
 

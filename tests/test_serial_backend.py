@@ -224,19 +224,6 @@ def test_port_without_serial_backend_is_rejected(
 
 
 @pytest.mark.integration
-def test_serial_rejects_concurrent_schedules(
-    tmp_path: Path, fake_port: dict, capsys: pytest.CaptureFixture[str]
-) -> None:
-    output = tmp_path / "x.okl"
-    argv = _serial_argv(output, "--exit-time", "5")
-    argv[argv.index("CRF")] = "Conc(VI30s, VI60s)"
-    assert main(argv) == 2
-    assert "concurrent" in capsys.readouterr().err
-    assert fake_port["ports"] == []
-    assert not output.exists()
-
-
-@pytest.mark.integration
 def test_serial_port_open_failure_is_an_input_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

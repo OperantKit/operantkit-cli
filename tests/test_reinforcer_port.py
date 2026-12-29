@@ -200,8 +200,8 @@ class Pty:
             *whole, self._rest = self._rest.split(b"\n")
             self.lines += whole
 
-    def respond(self, ts: float) -> None:
-        line = json.dumps({"op": 0, "ts": ts, "kind": "response"}) + "\n"
+    def respond(self, ts: float, op: int = 0) -> None:
+        line = json.dumps({"op": op, "ts": ts, "kind": "response"}) + "\n"
         try:
             os.write(self.master, line.encode())
         except BlockingIOError:  # nobody reads the port any more
