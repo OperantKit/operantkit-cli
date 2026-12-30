@@ -1,10 +1,9 @@
-"""Run the examples in each README and check the output they document."""
+"""Run the examples in the READMEs and docs and check the output they document."""
 
 from __future__ import annotations
 
 import re
 import shlex
-from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -12,41 +11,49 @@ import pytest
 from operantkit_cli.cli import main
 
 ROOT = Path(__file__).resolve().parent.parent
-READMES = {"README.md": "## Example", "README.ja.md": "## 例"}
+READMES = {"README.md": "## One event, one line", "README.ja.md": "## 1 行に 1 つ、出来事が残る"}
+BOX_PAGES = ("docs/en/run-boxes.md", "docs/ja/run-boxes.md")
+DRY_RUN_PAGES = ("docs/en/dry-run.md", "docs/ja/dry-run.md")
 _BASH = re.compile(r"```bash\n(.*?)```", re.DOTALL)
 _TOML = re.compile(r"```toml\n(.*?)```", re.DOTALL)
-_COUNT = re.compile(r"^#\s+(\d+) (\w+)$")
 
 
 def _example(name: str) -> list[str]:
-    text = (ROOT / name).read_text(encoding="utf-8")
-    section = text.split(READMES[name], 1)[1]
+    section = (ROOT / name).read_text(encoding="utf-8").split(READMES[name], 1)[1]
     return _BASH.search(section).group(1).splitlines()
 
 
 @pytest.mark.integration
 @pytest.mark.parametrize("name", list(READMES))
-def test_readme_example(
-    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    lines = _example(name)
-    argv = shlex.split(lines[0])
+def test_readme_example(name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    command, tail, *shown = _example(name)
+    argv = shlex.split(command)
+    log = argv[argv.index("--output") + 1]
     assert argv[0] == "operant"
-    expected = {m.group(2): int(m.group(1)) for line in lines if (m := _COUNT.match(line))}
-    expected_last = lines[-1].removeprefix("# ")
+    assert tail == f"tail -n {len(shown)} {log}"
 
     monkeypatch.chdir(tmp_path)
     assert main(argv[1:]) == 0
 
-    log = (tmp_path / "fi30.okl").read_text(encoding="utf-8").splitlines()
-    body = [line for line in log if not line.startswith("#")]
-    assert Counter(line.split("\t")[1] for line in body) == expected
-    assert body[-1] == expected_last
+    lines = (tmp_path / log).read_text(encoding="utf-8").splitlines()
+    assert lines[-len(shown) :] == [line.removeprefix("# ") for line in shown]
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("name", list(READMES))
-def test_readme_table_of_boxes(
+@pytest.mark.parametrize("name", [*READMES, *DRY_RUN_PAGES])
+def test_dry_run_example(
+    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    blocks = _BASH.findall((ROOT / name).read_text(encoding="utf-8"))
+    command, *shown = next(b for b in blocks if "--dry-run" in b).splitlines()
+    monkeypatch.chdir(tmp_path)
+    assert main(shlex.split(command)[1:]) == 0
+    assert capsys.readouterr().out.splitlines() == [line.removeprefix("# ") for line in shown]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("name", BOX_PAGES)
+def test_table_of_boxes(
     name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
     """The table runs as written, with the virtual subject in place of the ports."""

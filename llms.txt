@@ -25,7 +25,10 @@ Session time is simulated (the session above lasts 154.6 s and finishes in about
 
 ## Docs
 
-- [README](https://github.com/OperantKit/operantkit-cli/blob/main/README.md): install, example, why not to hand-roll a session loop, all `run` flags, the `run-boxes` table
+- [README](https://github.com/OperantKit/operantkit-cli/blob/main/README.md): example, install, links
+- [Options](https://github.com/OperantKit/operantkit-cli/blob/main/docs/en/options.md): all `run` flags and exit statuses
+- [Serial device](https://github.com/OperantKit/operantkit-cli/blob/main/docs/en/serial.md): message format, lost ports, `--decision device`
+- [Several boxes](https://github.com/OperantKit/operantkit-cli/blob/main/docs/en/run-boxes.md): the `run-boxes` table
 - [Trial-based and respondent procedures](https://github.com/OperantKit/operantkit-cli/blob/main/docs/en/trials.md): matching-to-sample, Go/NoGo and CS-US procedures, with their options
 - [AGENTS.md](https://github.com/OperantKit/operantkit-cli/blob/main/AGENTS.md): when to use this package and what not to do
 
