@@ -18,8 +18,9 @@ env:
   # hatch-vcs derives 0.1.1.devN from the v0.1.0 tag, which does not satisfy
   # ">=0.1.1,<0.2"; siblings are built under this version instead.
   OPERANTKIT_SIBLING_VERSION: "0.1.1"
-  # Siblings built under their own release line instead (name=version).
-  OPERANTKIT_SIBLING_VERSION_OVERRIDES: "experiment-core=0.2.0 session-recorder=0.2.0"
+  # Siblings built under another version instead (name=version): their own
+  # release line, or the minimum that pyproject.toml asks for.
+  OPERANTKIT_SIBLING_VERSION_OVERRIDES: "experiment-core=0.2.0 session-recorder=0.2.4 experiment-io=0.1.4 contingency-py=0.1.7"
   # Repos the tests read from the parent directory (cloned, not installed).
   OPERANTKIT_NEIGHBORS: ""
 
