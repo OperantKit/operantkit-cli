@@ -93,8 +93,10 @@ def test_seeded_vi_is_reproducible_and_unseeded_vi_is_flagged(capsys) -> None:
     assert capsys.readouterr().out == first
     assert "differ" not in first
 
+    # One replay of an unseeded VI can match by chance; five subject seeds cannot.
     argv[3] = "VI30s"
-    assert main(argv) == 0
+    for seed in range(5):
+        assert main([*argv, "--seed", str(seed)]) == 0
     assert "differ" in capsys.readouterr().out
 
 

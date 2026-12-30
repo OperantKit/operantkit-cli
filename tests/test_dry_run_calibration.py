@@ -42,6 +42,10 @@ CONDITIONS: list[tuple[str, tuple[str, ...]]] = [
 ]
 IDS = [f"{s.splitlines()[-1]}-{e[0].removeprefix('--')}" for s, e in CONDITIONS]
 
+# Two runs of an unseeded schedule can end at the same response by chance (about
+# 1 in 50 for VI 30 s and 10 reinforcers), so a difference is looked for over
+# several subject seeds; all of them agreeing by chance is about 1 in 10**8.
+UNSEEDED_TRIES = range(5)
 REAL_SEEDS = range(100, 110)
 EXCHANGEABLE_COVERAGE = 19 / 21  # P(new run inside min-max of 20 runs)
 
@@ -84,15 +88,19 @@ def test_unseeded_schedule_differs_from_the_real_run_and_is_flagged(tmp_path: Pa
     # Without @algorithm(seed=...) the VI values are drawn afresh on every
     # run, so the same subject seed does not reproduce the real run. The dry
     # run says so in its table (schedule_varies).
-    assert _dry(UNSEEDED_CONC, ("--exit-time", "600"), "--dry-run-reps", "2").schedule_varies
+    concurrent = [
+        _dry(UNSEEDED_CONC, ("--exit-time", "600"), "--seed", str(s), "--dry-run-reps", "1")
+        for s in UNSEEDED_TRIES
+    ]
+    assert any(summary.schedule_varies for summary in concurrent)
     # With --exit-reinforcers the session length depends on the VI values.
     # (With --exit-time it ends at the first response after the limit, which
     # the subject seed alone decides, so it can match by chance.)
     extra = ("--exit-reinforcers", "10")
-    real = _real_run(tmp_path / "0.okl", "VI30s", extra, 0)
-    pred = _dry("VI30s", extra, "--seed", "0", "--dry-run-reps", "1")
-    assert pred.schedule_varies
-    assert pred.durations != (real.duration,)
+    real = [_real_run(tmp_path / f"{s}.okl", "VI30s", extra, s) for s in UNSEEDED_TRIES]
+    pred = [_dry("VI30s", extra, "--seed", str(s), "--dry-run-reps", "1") for s in UNSEEDED_TRIES]
+    assert any(p.schedule_varies for p in pred)
+    assert [p.durations for p in pred] != [(r.duration,) for r in real]
     # No range check here: the schedule values are not seeded, so the count
     # inside changes from one test run to the next (8 or 10 of 10 observed).
 
