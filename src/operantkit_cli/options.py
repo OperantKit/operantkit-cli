@@ -15,6 +15,10 @@ from .reinforcer_port import DEFAULT_BAUD
 # delivers a reinforcer (for example EXT) from running forever.
 REINFORCER_EXIT_MAX_STEPS = 1_000_000
 
+# Proportion of trials on which the virtual subject is correct (MTS, GoNoGo)
+# when --virtual-accuracy is not given.
+DEFAULT_ACCURACY = 1.0
+
 
 class _RunParser(argparse.ArgumentParser):
     """Parser of ``run``: ``--output`` is required unless ``--dry-run``."""
@@ -86,8 +90,7 @@ def add_run_arguments(run: argparse.ArgumentParser) -> None:
         type=int,
         default=20,
         metavar="N",
-        help="Repetitions of --dry-run (default 20), with subject seeds "
-        "--seed, --seed + 1, ...",
+        help="Repetitions of --dry-run (default 20), with subject seeds " "--seed, --seed + 1, ...",
     )
     run.add_argument(
         "--name",
@@ -107,7 +110,9 @@ def add_run_arguments(run: argparse.ArgumentParser) -> None:
         help="Name of the operant box, written in the header's metadata (box).",
     )
 
-    exit_group = run.add_mutually_exclusive_group(required=True)
+    # One of them is required with an operant schedule, and none is allowed with
+    # a respondent procedure, so that is checked once the schedule is parsed.
+    exit_group = run.add_mutually_exclusive_group()
     exit_group.add_argument(
         "--exit-reinforcers",
         type=int,
@@ -120,6 +125,13 @@ def add_run_arguments(run: argparse.ArgumentParser) -> None:
         metavar="SECONDS",
         help="Stop after SECONDS of session time have elapsed.",
     )
+    exit_group.add_argument(
+        "--exit-trials",
+        type=int,
+        metavar="N",
+        help="Stop after N trials have ended (MTS and GoNoGo only).",
+    )
+    _add_respondent_arguments(run)
 
     run.add_argument(
         "--backend",
@@ -165,20 +177,31 @@ def add_run_arguments(run: argparse.ArgumentParser) -> None:
         "--virtual-rate-hz",
         type=float,
         default=1.0,
-        help="Poisson response rate of the virtual subject (Hz).",
+        help="Poisson response rate of the virtual subject (Hz). With MTS and "
+        "GoNoGo, the rate of the exponential latency, cut at the end of the choice.",
+    )
+    run.add_argument(
+        "--virtual-accuracy",
+        type=float,
+        default=None,
+        metavar="P",
+        help="Proportion of trials (0 to 1) on which the virtual subject is correct "
+        f"(MTS and GoNoGo only; default {DEFAULT_ACCURACY:g}).",
     )
     run.add_argument(
         "--seed",
         type=int,
         default=0,
-        help="RNG seed for the virtual subject only. Seed VI/VR/VT schedule values "
+        help="RNG seed for the virtual subject, and for the draws of a respondent "
+        "procedure. Seed VI/VR/VT schedule values and the trials of MTS and GoNoGo "
         "with the DSL annotation @algorithm(seed=...).",
     )
     run.add_argument(
         "--reinforcer-duration",
         type=float,
         default=0.5,
-        help="Seconds the reinforcer is held active per delivery.",
+        help="Seconds the reinforcer is held active per delivery; in a respondent "
+        "procedure, the duration of the US.",
     )
     run.add_argument(
         "--poll-interval",
@@ -213,3 +236,47 @@ def add_run_arguments(run: argparse.ArgumentParser) -> None:
     )
     # Used by ``run-boxes``: open the ports, print "ready", and start on "start".
     run.add_argument("--wait-for-start", action="store_true", help=argparse.SUPPRESS)
+
+
+def _add_respondent_arguments(run: argparse.ArgumentParser) -> None:
+    group = run.add_argument_group(
+        "respondent procedures",
+        "What a CS-US procedure such as Pair.ForwardDelay leaves open. A missing value is "
+        "named in the error; none has a default.",
+    )
+    group.add_argument(
+        "--trials",
+        type=int,
+        default=None,
+        metavar="N",
+        help="Trials; procedures with two kinds of trial (Contingency, TrulyRandom, "
+        "ExplicitlyUnpaired, Differential) run N of each.",
+    )
+    group.add_argument(
+        "--iti",
+        type=float,
+        default=None,
+        metavar="SECONDS",
+        help="Time before each trial, the first one included, from the end of the previous one.",
+    )
+    group.add_argument(
+        "--cs-duration",
+        type=float,
+        default=None,
+        metavar="SECONDS",
+        help="Duration of the CS, and of the periods without a CS in Contingency and TrulyRandom.",
+    )
+    group.add_argument(
+        "--us-onset",
+        type=float,
+        default=None,
+        metavar="SECONDS",
+        help="Time from the start of the trial to the US (Contingency, TrulyRandom, Differential).",
+    )
+    group.add_argument("--cs", default=None, metavar="NAME", help="Name of the CS (Contingency).")
+    group.add_argument(
+        "--us",
+        default=None,
+        metavar="NAME",
+        help="Name of the US (Contingency, and Differential without one).",
+    )

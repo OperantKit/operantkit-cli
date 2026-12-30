@@ -11,14 +11,20 @@ from operantkit_cli.cli import _build_exit, _build_schedule, build_parser, main
 
 
 @pytest.mark.unit
-def test_build_parser_run_requires_schedule_output_and_exit() -> None:
+def test_build_parser_run_requires_schedule_and_output() -> None:
     parser = build_parser()
     with pytest.raises(SystemExit):
         parser.parse_args(["run"])
     with pytest.raises(SystemExit):
         parser.parse_args(["run", "--schedule", "FR1", "--exit-reinforcers", "1"])
-    with pytest.raises(SystemExit):
-        parser.parse_args(["run", "--schedule", "FR1", "--output", "x.txt"])
+
+
+@pytest.mark.unit
+def test_an_operant_schedule_requires_an_exit_condition(tmp_path: Path, capsys) -> None:
+    path = tmp_path / "x.txt"
+    assert main(["run", "--schedule", "FR1", "--output", str(path)]) == 2
+    assert "one of --exit-reinforcers, --exit-time" in capsys.readouterr().err
+    assert not path.exists()
 
 
 @pytest.mark.unit
@@ -81,9 +87,7 @@ def test_build_exit_rejects_zero_reinforcers() -> None:
 @pytest.mark.unit
 def test_build_exit_rejects_nonpositive_time() -> None:
     parser = build_parser()
-    args = parser.parse_args(
-        ["run", "--schedule", "FR1", "--output", "x.txt", "--exit-time", "0"]
-    )
+    args = parser.parse_args(["run", "--schedule", "FR1", "--output", "x.txt", "--exit-time", "0"])
     with pytest.raises(ValueError, match="exit-time"):
         _build_exit(args)
 
@@ -245,9 +249,7 @@ def test_main_run_lets_internal_errors_surface(
 
     monkeypatch.setattr(cli, "drive", broken_drive)
     with pytest.raises(ValueError, match="internal bug"):
-        main(
-            ["run", "--schedule", "FR1", "--output", str(tmp_path / "x.txt"), "--exit-time", "5"]
-        )
+        main(["run", "--schedule", "FR1", "--output", str(tmp_path / "x.txt"), "--exit-time", "5"])
 
 
 @pytest.mark.integration

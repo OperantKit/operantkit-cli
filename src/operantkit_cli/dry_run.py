@@ -14,6 +14,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 MODEL_NAME = "VirtualSubject"
+TRIAL_MODEL_NAME = "TrialSubject"
 
 # Step cap per repetition with --exit-reinforcers when --max-steps is not
 # given. A virtual session takes at most two steps per response, so this
@@ -30,6 +31,8 @@ class RunResult:
     duration: float
     reinforcers: int
     iri_median: float | None  # None with fewer than two reinforcers
+    trials: int | None = None  # that ended; None when the schedule has no trials
+    correct_trials: int | None = None
 
 
 @dataclass(frozen=True)
@@ -44,6 +47,9 @@ class DryRunSummary:
     schedule_varies: bool
     rate_hz: float
     first_seed: int
+    trials: tuple[int, ...] = ()
+    correct_trials: tuple[int, ...] = ()
+    accuracy: float | None = None  # None when the schedule has no trials
 
     @property
     def finished(self) -> int:
@@ -70,6 +76,7 @@ def simulate(
     reps: int,
     first_seed: int,
     rate_hz: float,
+    accuracy: float | None = None,
 ) -> DryRunSummary:
     """Run ``run_once(seed)`` for ``reps`` seeds and summarize.
 
@@ -103,6 +110,9 @@ def simulate(
         schedule_varies=varies,
         rate_hz=rate_hz,
         first_seed=first_seed,
+        trials=tuple(r.trials for r in results if r.trials is not None),
+        correct_trials=tuple(r.correct_trials for r in results if r.correct_trials is not None),
+        accuracy=accuracy,
     )
 
 
@@ -113,14 +123,43 @@ def _row(label: str, values: Sequence[float], fmt: str) -> str:
     return f"{label:<32}" + "".join(format(v, fmt).rjust(10) for v in cells)
 
 
+_HEADER = f"{'':<32}{'median':>10}{'min':>10}{'max':>10}"
+
+
+def format_respondent_summary(
+    *,
+    durations: Sequence[float],
+    trials: Sequence[int],
+    us_presentations: Sequence[int],
+    first_seed: int,
+) -> str:
+    """Return the dry-run table of a respondent procedure as text."""
+    last_seed = first_seed + len(durations) - 1
+    return "\n".join(
+        [
+            _HEADER,
+            _row("session length (s)", durations, ".2f"),
+            _row("trials", trials, "g"),
+            _row("US presentations", us_presentations, "g"),
+            f"no subject: the stimuli do not depend on responses, {len(durations)} runs, "
+            f"seeds {first_seed}-{last_seed}",
+        ]
+    )
+
+
 def format_summary(summary: DryRunSummary) -> str:
     """Return the dry-run table as text (no trailing newline)."""
     lines = [
-        f"{'':<32}{'median':>10}{'min':>10}{'max':>10}",
+        _HEADER,
         _row("session length (s)", summary.durations, ".2f"),
         _row("reinforcers", summary.reinforcers, "g"),
         _row("inter-reinforcer interval (s)", summary.iri_medians, ".2f"),
     ]
+    if summary.accuracy is not None:
+        lines[2:2] = [
+            _row("trials", summary.trials, "g"),
+            _row("correct trials", summary.correct_trials, "g"),
+        ]
     no_iri = summary.finished - len(summary.iri_medians)
     if no_iri:
         lines.append(
@@ -133,10 +172,18 @@ def format_summary(summary: DryRunSummary) -> str:
             "reached the step cap (--max-steps)"
         )
     last_seed = summary.first_seed + summary.reps - 1
+    if summary.accuracy is None:
+        model = (
+            f"{MODEL_NAME} (Poisson responding at {summary.rate_hz:g} Hz per "
+            "operandum, constant; no learning)"
+        )
+    else:
+        model = (
+            f"{TRIAL_MODEL_NAME} (correct with probability {summary.accuracy:g} on every "
+            f"trial, latency at {summary.rate_hz:g} Hz; no learning)"
+        )
     lines.append(
-        f"model: {MODEL_NAME} (Poisson responding at {summary.rate_hz:g} Hz per "
-        "operandum, constant; no learning), "
-        f"{summary.reps} runs, subject seeds {summary.first_seed}-{last_seed}"
+        f"model: {model}, " f"{summary.reps} runs, subject seeds {summary.first_seed}-{last_seed}"
     )
     if summary.schedule_varies:
         lines.append(

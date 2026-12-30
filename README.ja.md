@@ -60,7 +60,7 @@ tail -n 1 fi30.okl
 
 ## 使い方
 
-`operant` のサブコマンドは 2 つです。`run` は 1 つのセッションを、`run-boxes` はオペラント箱ごとに 1 つのセッションを走らせます ([複数の箱を同時に動かす](#複数の箱を同時に動かす-run-boxes)を参照)。`run` の `--schedule` には、[contingency-py](https://github.com/OperantKit/contingency-py) が実行できる [contingency-dsl](https://github.com/OperantKit/contingency-dsl) の式を何でも渡せます (例: `"FR3"`、`"VI60s"`、`"Conc(VI30s, VI60s, COD=2s)"`。COD は切り替え遅延)。`--exit-reinforcers` と `--exit-time` のどちらか一方だけを指定します。`python -m operantkit_cli run ...` も同じコマンドです。
+`operant` のサブコマンドは 2 つです。`run` は 1 つのセッションを、`run-boxes` はオペラント箱ごとに 1 つのセッションを走らせます ([複数の箱を同時に動かす](#複数の箱を同時に動かす-run-boxes)を参照)。`run` の `--schedule` には、[contingency-py](https://github.com/OperantKit/contingency-py) が実行できる [contingency-dsl](https://github.com/OperantKit/contingency-dsl) の式を何でも渡せます (例: `"FR3"`、`"VI60s"`、`"Conc(VI30s, VI60s, COD=2s)"`。COD は切り替え遅延)。`--exit-reinforcers`、`--exit-time`、`--exit-trials` のどれか 1 つだけを指定します。`python -m operantkit_cli run ...` も同じコマンドです。
 
 | フラグ | 既定値 | 意味 |
 |---|---|---|
@@ -68,8 +68,9 @@ tail -n 1 fi30.okl
 | `--output PATH` | `--dry-run` のとき以外は必須 | 書き出す OKL ログのパス |
 | `--dry-run` | 無効 | セッションを走らせず、予想を出す ([セッションの予想](#セッションの予想---dry-run)を参照) |
 | `--dry-run-reps N` | `20` | `--dry-run` で走らせる仮想セッションの回数 |
-| `--exit-reinforcers N` | この 2 つのどちらかが必須 | 強化子 N 回で停止 |
+| `--exit-reinforcers N` | この 3 つのどれかが必須 | 強化子 N 回で停止 |
 | `--exit-time SECONDS` | | セッション時間 SECONDS 秒で停止 |
+| `--exit-trials N` | | N 試行で停止 (見本合わせと Go/NoGo) |
 | `--name NAME` | `session` | ヘッダに書くセッション名 |
 | `--subject ID` | なし | 被験体。ヘッダの `subject_id` に書く |
 | `--box NAME` | なし | オペラント箱の名前。ヘッダの `# meta:` の下の `box` に書く |
@@ -85,6 +86,8 @@ tail -n 1 fi30.okl
 | `--poll-interval SEC` | `0.001` | 待機中の 1 ステップの待ち (時計を進める量。`--backend serial` では sleep) |
 | `--max-steps N` | 自動 | ループのステップ数の上限 (「制限」を参照) |
 | `--max-duration SEC` | なし | 壁時計時間の上限 (任意) |
+
+**見本合わせ・Go/NoGo・レスポンデントの手続き。** `MTS(...)`、`GoNoGo(...)`、`Pair.ForwardDelay(...)` などの CS–US の手続きも走ります。試行と刺激はすべて記録に残ります。引数と例は[試行型の手続きとレスポンデントの手続き](docs/ja/trials.md)にあります。
 
 **並立スケジュール。** `Conc(...)` の各成分には、それぞれ専用のオペランダム (被験体が反応するレバーやキー) が付きます。仮想被験体では、オペランダムごとに seed が `--seed`、`--seed + 1`、… の独立した反応源が付きます。`--backend serial` では、1 台の機器がすべてのオペランダムを受け持ちます ([下](#concurrent-on-a-serial-port)を参照)。
 

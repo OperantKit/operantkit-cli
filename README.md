@@ -60,7 +60,7 @@ To plot or analyze the log, use [session-analyzer](https://github.com/OperantKit
 
 ## Usage
 
-`operant` has two subcommands: `run` runs one session, and `run-boxes` runs one per operant box (see [Several boxes at once](#several-boxes-at-once-run-boxes)). For `run`, `--schedule` accepts any [contingency-dsl](https://github.com/OperantKit/contingency-dsl) expression that [contingency-py](https://github.com/OperantKit/contingency-py) can run, for example `"FR3"`, `"VI60s"`, or `"Conc(VI30s, VI60s, COD=2s)"` (COD: changeover delay). Give exactly one of `--exit-reinforcers` and `--exit-time`. `python -m operantkit_cli run ...` is the same command.
+`operant` has two subcommands: `run` runs one session, and `run-boxes` runs one per operant box (see [Several boxes at once](#several-boxes-at-once-run-boxes)). For `run`, `--schedule` accepts any [contingency-dsl](https://github.com/OperantKit/contingency-dsl) expression that [contingency-py](https://github.com/OperantKit/contingency-py) can run, for example `"FR3"`, `"VI60s"`, or `"Conc(VI30s, VI60s, COD=2s)"` (COD: changeover delay). Give exactly one of `--exit-reinforcers`, `--exit-time` and `--exit-trials`. `python -m operantkit_cli run ...` is the same command.
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -68,8 +68,9 @@ To plot or analyze the log, use [session-analyzer](https://github.com/OperantKit
 | `--output PATH` | required unless `--dry-run` | Path of the OKL log to write |
 | `--dry-run` | off | Print the expected session instead of running it (see [Previewing a session](#previewing-a-session---dry-run)) |
 | `--dry-run-reps N` | `20` | Number of virtual sessions behind `--dry-run` |
-| `--exit-reinforcers N` | one of these two is required | Stop after N reinforcers |
+| `--exit-reinforcers N` | one of these three is required | Stop after N reinforcers |
 | `--exit-time SECONDS` | | Stop after SECONDS of session time |
+| `--exit-trials N` | | Stop after N trials (matching-to-sample and Go/NoGo) |
 | `--name NAME` | `session` | Session name written in the header |
 | `--subject ID` | none | Subject, written in the header as `subject_id` |
 | `--box NAME` | none | Name of the operant box, written in the header under `# meta:` as `box` |
@@ -85,6 +86,8 @@ To plot or analyze the log, use [session-analyzer](https://github.com/OperantKit
 | `--poll-interval SEC` | `0.001` | Wait per idle step (a clock advance, or a sleep with `--backend serial`) |
 | `--max-steps N` | derived | Upper limit on loop steps (see Limitations) |
 | `--max-duration SEC` | none | Optional limit on wall time |
+
+**Matching-to-sample, Go/NoGo and respondent procedures.** `MTS(...)`, `GoNoGo(...)` and CS–US procedures such as `Pair.ForwardDelay(...)` run too, with every trial and stimulus in the log. Their options and examples are in [Trial-based and respondent procedures](docs/en/trials.md).
 
 **Concurrent schedules.** Each component of `Conc(...)` gets its own operandum (the lever or key the subject responds on). With the virtual subject, each operandum has an independent responder seeded `--seed`, `--seed + 1`, and so on. With `--backend serial`, one device carries all of them (see [below](#concurrent-on-a-serial-port)).
 

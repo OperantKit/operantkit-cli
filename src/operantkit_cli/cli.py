@@ -27,6 +27,14 @@ Run CRF against a device on a serial port until 20 reinforcers::
 ``--reinforcer-port`` sends the reinforcer commands to another device, which
 other sessions may be sending to at the same time.
 
+Run matching-to-sample for 20 trials with a virtual subject that is correct on
+80 % of them, and delay conditioning for 10 trials::
+
+    operant run --schedule "MTS(comparisons=3, consequence=CRF, ITI=5-s)" \\
+        --output mts.okl --exit-trials 20 --virtual-accuracy 0.8
+    operant run --schedule "Pair.ForwardDelay(tone, food, isi=10-s, cs_duration=10-s)" \\
+        --output delay.okl --trials 10 --iti 60
+
 Run one session per box from a table of boxes and subjects::
 
     operant run-boxes boxes.toml
@@ -36,6 +44,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import dataclasses
 import errno
 import functools
 import math
@@ -54,6 +63,7 @@ from contingency_dsl.annotations.stimulus.extension import StimulusExtension
 from contingency_dsl.annotations.subjects.extension import SubjectsExtension
 from contingency_dsl.annotations.temporal.extension import TemporalExtension
 from contingency_dsl.extensions import ExtensionRegistry
+from contingency_dsl.serializer import to_dict
 from experiment_core import (
     InMemorySink,
     ReinforcementCountExit,
@@ -74,6 +84,7 @@ from experiment_io.hw.backends.serial import (
     SerialOperandum,
     SerialReinforcer,
 )
+from experiment_io.hw.backends.trial_subject import TrialSubject
 from experiment_io.hw.backends.virtual import (
     ManualClock,
     MultiVirtualOperandum,
@@ -85,7 +96,7 @@ from experiment_io.hw.backends.virtual import (
 from session_recorder import APPARATUS_CODEBOOK, OklSink
 from session_runner import SessionConfig, SessionRunner, tee
 
-from . import boxes, crash
+from . import boxes, crash, respondent
 from .connection_log import ConnectionLog
 from .device_log import DeviceLog
 from .dry_run import (
@@ -94,14 +105,27 @@ from .dry_run import (
 from .dry_run import (
     DryRunSummary,
     RunResult,
+    format_respondent_summary,
     format_summary,
     result_from_reinforcer_times,
     simulate,
 )
+from .options import DEFAULT_ACCURACY, TableRunParser, add_run_arguments, build_parser
 from .options import REINFORCER_EXIT_MAX_STEPS as _REINFORCER_EXIT_MAX_STEPS
-from .options import TableRunParser, add_run_arguments, build_parser
 from .reinforcer_port import DEFAULT_BAUD, ReinforcerPort
 from .session_log import LogIncompleteError, session_log
+from .trials import (
+    TRIAL_CODEBOOK,
+    MemoryTrialSink,
+    TrialCounts,
+    TrialSink,
+    check_access_fits_iti,
+    check_sample_is_off_in_delay,
+    contains_matching,
+    is_trial_schedule,
+    phase_durations,
+    run_trials,
+)
 
 try:
     import fcntl
@@ -147,6 +171,17 @@ def _build_schedule(source: str):
 
 
 def _build_exit(args: argparse.Namespace):
+    """Return the exit condition; ``None`` with ``--exit-trials``, which the
+    loop over the trials checks itself."""
+    if args.exit_trials is not None:
+        if args.exit_trials < 1:
+            raise ValueError("--exit-trials must be >= 1")
+        return None
+    if args.exit_reinforcers is None and args.exit_time is None:
+        raise ValueError(
+            "one of --exit-reinforcers, --exit-time and --exit-trials "
+            "(trial-based schedules) is required"
+        )
     if args.exit_reinforcers is not None:
         if args.exit_reinforcers < 1:
             raise ValueError("--exit-reinforcers must be >= 1")
@@ -423,6 +458,112 @@ def _build_virtual_operanda(schedule, args: argparse.Namespace, clock: ManualClo
     return [VirtualOperandum(0, subject, clock)]
 
 
+def _check_trial_options(args: argparse.Namespace, schedule) -> None:
+    """Refuse trial options without trials, and trials that cannot be run."""
+    program = parse(args.schedule, extensions=_ANNOTATIONS)
+    tree = to_dict(program)["schedule"]
+    if not is_trial_schedule(schedule):
+        if contains_matching(tree):
+            raise ValueError(
+                "MTS inside another schedule cannot be run: its choices would not reach the "
+                "comparisons; run it on its own"
+            )
+        for flag, value in (
+            ("--exit-trials", args.exit_trials),
+            ("--virtual-accuracy", args.virtual_accuracy),
+        ):
+            if value is not None:
+                raise ValueError(f"{flag} requires an MTS or GoNoGo schedule")
+        return
+    if args.backend != "virtual":
+        raise ValueError(
+            "--backend serial cannot run MTS or GoNoGo: the serial protocol has no command "
+            "to present a stimulus"
+        )
+    if args.virtual_accuracy is not None and not 0 <= args.virtual_accuracy <= 1:
+        raise ValueError("--virtual-accuracy must be from 0 to 1")
+    spec = to_spec(program)
+    check_sample_is_off_in_delay(spec, tree.get("delay") or 0.0)
+    check_access_fits_iti(phase_durations(spec), args.reinforcer_duration)
+
+
+def _trial_durations(args: argparse.Namespace) -> dict[str, float]:
+    return phase_durations(to_spec(parse(args.schedule, extensions=_ANNOTATIONS)))
+
+
+def _accuracy(args: argparse.Namespace) -> float:
+    return DEFAULT_ACCURACY if args.virtual_accuracy is None else args.virtual_accuracy
+
+
+def _run_trials(
+    args: argparse.Namespace, schedule, exit_condition, clock: ManualClock, sink: TrialSink
+) -> TrialCounts:
+    """Run one session of an MTS or GoNoGo schedule and write it to ``sink``."""
+    # One step is one event of a trial. The number of trials that a time limit
+    # allows is not bounded when the phases can be short, so the cap is the same.
+    cap = _DRY_RUN_REINFORCER_EXIT_MAX_STEPS if args.dry_run else _REINFORCER_EXIT_MAX_STEPS
+    return run_trials(
+        schedule,
+        _trial_durations(args),
+        subject=TrialSubject(
+            accuracy=_accuracy(args), rate_hz=args.virtual_rate_hz, seed=args.seed
+        ),
+        clock=clock,
+        sink=sink,
+        name=args.name,
+        exit_condition=exit_condition,
+        max_trials=args.exit_trials,
+        reinforcer_duration=args.reinforcer_duration,
+        max_duration=args.max_duration,
+        max_steps=args.max_steps if args.max_steps is not None else cap,
+    )
+
+
+def _write_trials(args: argparse.Namespace, schedule, exit_condition, sink: OklSink) -> int:
+    """Execute ``run`` for an MTS or GoNoGo schedule."""
+    clock = ManualClock()
+    _write_virtual_header(
+        args, sink, clock(), {"decision": "host", "virtual_accuracy": _accuracy(args)}
+    )
+    _run_trials(args, schedule, exit_condition, clock, sink)
+    return 0
+
+
+def _write_virtual_header(
+    args: argparse.Namespace, sink: OklSink, start: float, metadata: dict
+) -> None:
+    sink.write_header(
+        session_name=args.name,
+        subject_id=args.subject,
+        clock_type=ManualClock.__name__,
+        session_start=start,
+        metadata={"dsl": args.schedule, **metadata, **_box_metadata(args)},
+        codebook=TRIAL_CODEBOOK,
+    )
+
+
+def run_respondent(args: argparse.Namespace, session: respondent.RespondentSession) -> int:
+    """Execute ``run`` for a respondent procedure: write the planned session."""
+    metadata: dict = {"procedure": "respondent"}
+    if session.cs:
+        metadata["cs"] = ", ".join(session.cs)
+    if session.us:
+        metadata["us"] = ", ".join(session.us)
+        metadata["us_duration_s"] = args.reinforcer_duration
+    for key, value in (
+        ("iti_s", args.iti),
+        ("cs_duration_s", args.cs_duration),
+        ("us_onset_s", args.us_onset),
+    ):
+        if value is not None:
+            metadata[key] = value
+    metadata["seed"] = args.seed
+    with session_log(args.output, background=False) as sink:
+        _write_virtual_header(args, sink, 0.0, metadata)
+        respondent.write(session, sink)
+    return 0
+
+
 def _build_serial_operanda(schedule, port, reopen: Callable[[], object]) -> list:
     """Build one operandum per schedule component, all read from ``port``.
 
@@ -455,9 +596,7 @@ def _max_steps(args: argparse.Namespace, n_operanda: int) -> int:
     return 2 * math.ceil(mean + 10 * math.sqrt(mean) + 100)
 
 
-def run(
-    args: argparse.Namespace, schedule, exit_condition, port=None, reinforcer_port=None
-) -> int:
+def run(args: argparse.Namespace, schedule, exit_condition, port=None, reinforcer_port=None) -> int:
     """Execute the ``run`` subcommand with already-validated inputs.
 
     ``port`` is the opened serial port with ``--backend serial``, and
@@ -475,6 +614,8 @@ def run(
 def _run(
     args: argparse.Namespace, schedule, exit_condition, port, reinforcer_port, sink: OklSink
 ) -> int:
+    if is_trial_schedule(schedule):
+        return _write_trials(args, schedule, exit_condition, sink)
     codebook = None
     ports: dict[str, str] = {}
     if port is None:
@@ -558,6 +699,8 @@ def _one_virtual_run(args: argparse.Namespace, seed: int) -> RunResult | None:
     schedule = _build_schedule(args.schedule)
     clock = ManualClock()
     seeded = argparse.Namespace(**{**vars(args), "seed": seed})
+    if is_trial_schedule(schedule):
+        return _one_trial_run(seeded, schedule, clock)
     operanda = _build_virtual_operanda(schedule, seeded, clock)
     sink = InMemorySink()
     runner = SessionRunner(
@@ -586,6 +729,20 @@ def _one_virtual_run(args: argparse.Namespace, seed: int) -> RunResult | None:
     return result_from_reinforcer_times(clock() - start, times)
 
 
+def _one_trial_run(args: argparse.Namespace, schedule, clock: ManualClock) -> RunResult | None:
+    """The part of :func:`_one_virtual_run` for an MTS or GoNoGo schedule."""
+    sink = MemoryTrialSink()
+    try:
+        counts = _run_trials(args, schedule, _build_exit(args), clock, sink)
+    except RuntimeError as exc:
+        if "did not finish" not in str(exc):
+            raise
+        return None
+    times = [e.timestamp for e in sink.events if isinstance(e, ReinforcerStartEvent)]
+    result = result_from_reinforcer_times(clock(), times)
+    return dataclasses.replace(result, trials=counts.trials, correct_trials=counts.correct)
+
+
 def dry_run(args: argparse.Namespace) -> DryRunSummary:
     """Run ``args.dry_run_reps`` virtual sessions and summarize them."""
     return simulate(
@@ -593,7 +750,24 @@ def dry_run(args: argparse.Namespace) -> DryRunSummary:
         reps=args.dry_run_reps,
         first_seed=args.seed,
         rate_hz=args.virtual_rate_hz,
+        accuracy=_accuracy(args) if is_trial_schedule(_build_schedule(args.schedule)) else None,
     )
+
+
+def _dry_run_respondent(args: argparse.Namespace, spec: dict) -> str:
+    """Return the dry-run table of a respondent procedure."""
+    seeds = range(args.seed, args.seed + args.dry_run_reps)
+    sessions = [respondent.plan(spec, args, seed) for seed in seeds]
+    return format_respondent_summary(
+        durations=[s.duration for s in sessions],
+        trials=[len(s.trials) for s in sessions],
+        us_presentations=[s.us_presentations for s in sessions],
+        first_seed=args.seed,
+    )
+
+
+def _respondent_spec(args: argparse.Namespace) -> dict | None:
+    return respondent.respondent_spec(parse(args.schedule, extensions=_ANNOTATIONS))
 
 
 def _check_dry_run(args: argparse.Namespace) -> None:
@@ -606,13 +780,22 @@ def _check_dry_run(args: argparse.Namespace) -> None:
 def _check_run(args: argparse.Namespace) -> tuple:
     """Return the schedule and the exit condition of ``run``, or raise.
 
-    Covers everything that can be known without opening a port.
+    Covers everything that can be known without opening a port. A respondent
+    procedure gives its planned session and no exit condition.
     """
+    spec = _respondent_spec(args)
+    if spec is not None:
+        respondent.check_options(args)
+        if args.dry_run:
+            _check_dry_run(args)
+        return respondent.plan(spec, args, args.seed), None
+    respondent.refuse_options(args)
     schedule = _build_schedule(args.schedule)
     exit_condition = _build_exit(args)
     _check_values(args)
     if args.dry_run:
         _check_dry_run(args)
+    _check_trial_options(args, schedule)
     _check_backend(args)
     return schedule, exit_condition
 
@@ -658,12 +841,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         # inside the session run propagate.
         try:
             schedule, exit_condition = _check_run(args)
-            port, reinforcer_port = (
-                _open_ports(args) if args.backend == "serial" else (None, None)
-            )
+            port, reinforcer_port = _open_ports(args) if args.backend == "serial" else (None, None)
         except _INPUT_ERRORS as exc:
             print(f"{parser.prog}: error: {exc}", file=sys.stderr)
             return EXIT_USAGE
+        if isinstance(schedule, respondent.RespondentSession):
+            if args.dry_run:
+                print(_dry_run_respondent(args, _respondent_spec(args)))
+                return 0
+            return run_respondent(args, schedule)
         if args.dry_run:  # the virtual backend only, so no port is open
             summary = dry_run(args)
             print(format_summary(summary))
