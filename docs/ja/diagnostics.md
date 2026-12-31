@@ -29,8 +29,9 @@ operant: diagnostic bundle: ~/.operantkit/crash/20261125T134706Z-32644.json
 | `packages` | operantkit-cli とその依存、関連パッケージの版 (入っていなければ `null`) |
 | `argv` | 実行したコマンド。スケジュール、出力のパス、`--name`、`--subject`、`--box`、`--port` を含む |
 | `cwd` | コマンドを実行したディレクトリ |
+| `partial_outputs` | このセッションが書き始めたログの `path` と `size_bytes` (バイト数)。書き始めていなければ空。始める前から中身のあったログは載らない |
 
-ログと環境変数は入りません。
+ログの中身と環境変数は入りません。
 
 ## 個人情報
 

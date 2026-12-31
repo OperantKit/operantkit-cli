@@ -854,6 +854,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             summary = dry_run(args)
             print(format_summary(summary))
             return 2 if summary.finished == 0 else 0
+        crash.expect_outputs(args.output)
         status: int | None = None
         try:
             if args.wait_for_start and not _told_to_start():

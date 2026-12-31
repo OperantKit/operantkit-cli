@@ -34,12 +34,42 @@ CRASH_DIR_ENV = "OPERANTKIT_CRASH_DIR"
 _ROOT_PACKAGE = "operantkit-cli"
 # Related packages that the declared dependencies do not always reach.
 _EXTRA_PACKAGES = ("operantkit", "operantkit-contingency-core", "operantkit-session-analyzer", "pyserial")
+# Files that the running session writes; see ``expect_outputs``.
+_outputs: tuple[Path, ...] = ()
 _REQUIREMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
 def install() -> None:
     """Make unhandled exceptions write a diagnostic bundle."""
     sys.excepthook = excepthook
+
+
+def expect_outputs(*paths: Path) -> None:
+    """Name the files that this session is about to write, for the bundle.
+
+    A file that already has contents is left out: they are of an earlier
+    session.
+    """
+    global _outputs
+    _outputs = tuple(path for path in paths if not _size(path))
+
+
+def _partial_outputs() -> list[dict[str, Any]]:
+    """Return the path and the size, not the contents, of the files begun."""
+    sizes = ((path, _size(path)) for path in _outputs)
+    return [
+        {"path": hide_home(str(path)), "size_bytes": size}
+        for path, size in sizes
+        if size is not None
+    ]
+
+
+def _size(path: Path) -> int | None:
+    """Return the size of the file at ``path``, or ``None`` if there is none."""
+    try:
+        return path.stat().st_size if path.is_file() else None
+    except OSError:
+        return None
 
 
 def excepthook(
@@ -165,6 +195,7 @@ def _bundle(
         "packages": _packages(),
         "argv": [hide(arg) for arg in sys.argv],
         "cwd": hide(_cwd()),
+        "partial_outputs": _partial_outputs(),
     }
 
 

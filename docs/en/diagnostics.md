@@ -29,8 +29,9 @@ With `run-boxes`, each box that fails this way writes a bundle of its own. The t
 | `packages` | Versions of operantkit-cli, its dependencies, and related packages (`null` if not installed) |
 | `argv` | The command as given, including the schedule, the output path, `--name`, `--subject`, `--box`, and `--port` |
 | `cwd` | The directory the command ran in |
+| `partial_outputs` | `path` and `size_bytes` of the log that this session began; empty if it began none. A log that already had contents is not listed |
 
-The log is not included, and neither are environment variables.
+The contents of the log are not included, and neither are environment variables.
 
 ## Personal information
 

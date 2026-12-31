@@ -21,6 +21,7 @@ REQUIRED = {
     "packages",
     "argv",
     "cwd",
+    "partial_outputs",
 }
 
 
@@ -75,6 +76,40 @@ def test_unhandled_exception_writes_a_bundle_with_the_required_keys(tmp_path: Pa
     )
     assert bundle["packages"]["operantkit-cli"] is not None
     assert bundle["packages"]["operantkit-contingency-py"] is not None
+
+
+def _partial_outputs(tmp_path: Path) -> object:
+    (path,) = (tmp_path / "crash").glob("*.json")
+    return json.loads(path.read_text(encoding="utf-8"))["partial_outputs"]
+
+
+@pytest.mark.integration
+def test_bundle_names_the_log_that_was_begun_and_its_size(tmp_path: Path) -> None:
+    _operant(tmp_path, "--max-steps", "3")
+
+    log = tmp_path / "log.okl"
+    assert log.stat().st_size > 0
+    assert _partial_outputs(tmp_path) == [
+        {"path": crash.hide_home(str(log)), "size_bytes": log.stat().st_size}
+    ]
+
+
+@pytest.mark.integration
+def test_bundle_has_no_partial_output_when_no_log_was_begun(tmp_path: Path) -> None:
+    (tmp_path / "log.okl").mkdir()  # cannot be opened
+
+    _operant(tmp_path)
+
+    assert _partial_outputs(tmp_path) == []
+
+
+@pytest.mark.integration
+def test_a_log_from_before_the_session_is_not_a_partial_output(tmp_path: Path) -> None:
+    (tmp_path / "log.okl").write_text("the log of an earlier session\n", encoding="utf-8")
+
+    _operant(tmp_path)
+
+    assert _partial_outputs(tmp_path) == []
 
 
 @pytest.mark.integration
