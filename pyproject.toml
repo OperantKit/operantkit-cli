@@ -56,8 +56,7 @@ dev = [
 ]
 
 [project.scripts]
-operant = "operantkit_cli.cli:main"
-operantkit-cli = "operantkit_cli.cli:main"
+operantkit-py = "operantkit_cli.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/OperantKit"

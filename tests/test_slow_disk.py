@@ -194,7 +194,7 @@ print({boxes.READY!r}, flush=True); sys.stdin.readline()
 def say(line):
     print(line, file=sys.stderr, flush=True); time.sleep(0.5)
 say({session_log.FAILING!r} + "[Errno 28] No space left on device; more")
-say("operant: something else")
+say("operantkit-py: something else")
 say({session_log.RECOVERED!r})
 """
     monkeypatch.setattr(boxes, "command", lambda _argv: [sys.executable, "-c", session])

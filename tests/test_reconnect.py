@@ -1,4 +1,4 @@
-"""``operant run --backend serial`` (``--decision host``) when a port goes away.
+"""``operantkit-py run --backend serial`` (``--decision host``) when a port goes away.
 
 The session goes on to its exit condition, and the log alone says when the
 port was gone and which reinforcers were not sent. The fakes run on a
@@ -137,7 +137,7 @@ def test_the_log_alone_tells_the_outage(
     # The lock is asked for again, as in the first opening.
     assert all(name == LEVER and exclusive for name, _, exclusive in bench.opened)
     err = capsys.readouterr().err
-    assert f"operant: {LEVER} was disconnected 1 time, 2.0 s in total" in err
+    assert f"operantkit-py: {LEVER} was disconnected 1 time, 2.0 s in total" in err
     assert str(output) in err
 
 

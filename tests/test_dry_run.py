@@ -1,4 +1,4 @@
-"""Tests for ``operant run --dry-run``."""
+"""Tests for ``operantkit-py run --dry-run``."""
 
 from __future__ import annotations
 

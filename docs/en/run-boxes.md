@@ -2,7 +2,7 @@
 
 :jp: [日本語版](../ja/run-boxes.md)
 
-`operant run-boxes TABLE` runs one session per operant box, all at once, from a table that says which subject is in which box. The table is a [TOML](https://toml.io) file. For example, `boxes.toml`:
+`operantkit-py run-boxes TABLE` runs one session per operant box, all at once, from a table that says which subject is in which box. The table is a [TOML](https://toml.io) file. For example, `boxes.toml`:
 
 ```toml
 [defaults]                        # for every box that does not say otherwise
@@ -25,7 +25,7 @@ schedule = "FR 10"                 # this box only
 ```
 
 ```bash
-operant run-boxes boxes.toml
+operantkit-py run-boxes boxes.toml
 # 09:30:02	box1	R01	running	pid 4101, log day01/R01.okl
 # 09:30:02	box2	R02	running	pid 4102, log day01/R02.okl
 # 10:00:02	box1	R01	finished	log day01/R01.okl
@@ -40,15 +40,15 @@ To try it without a device, replace each `port` line with `backend = "virtual"`.
 | `schedule` or `schedule_file` | The contingency-dsl expression, or a text file that contains it |
 | `port` or `backend` | `port` alone means `backend = "serial"`; with neither, the subject is virtual |
 | `share_port` | `true` to let several boxes read the same `port` (see below) |
-| `session_name` | `--name` of `operant run` |
-| `baud`, `reinforcer_port`, `reinforcer_baud`, `decision`, `exit_reinforcers`, `exit_time`, `reinforcer_duration`, `max_duration`, `max_steps`, `poll_interval`, `virtual_rate_hz`, `seed` | The option of `operant run` with the same name |
+| `session_name` | `--name` of `operantkit-py run` |
+| `baud`, `reinforcer_port`, `reinforcer_baud`, `decision`, `exit_reinforcers`, `exit_time`, `reinforcer_duration`, `max_duration`, `max_steps`, `poll_interval`, `virtual_rate_hz`, `seed` | The option of `operantkit-py run` with the same name |
 
 `[defaults]` takes every key except `name`, `subject`, and `output`. Paths are relative to the directory of the table.
 
 - **All or none at the start.** Every box is checked, and its ports are opened, before any session starts. If one box is wrong, no box starts and no log is written; stderr names every wrong box. (A device with `decision = "device"` can still refuse its schedule after the start; that box then ends with `error`.) An `output` that exists already is refused, so give new paths for each day.
-- **Independent afterwards.** Each box is an `operant run` process of its own. A box that fails does not stop the others, and the boxes go on to their end if `run-boxes` itself is killed or its terminal is closed. The sessions start one after the other without waiting, but not at the same instant; each log has its own `session_start`.
+- **Independent afterwards.** Each box is an `operantkit-py run` process of its own. A box that fails does not stop the others, and the boxes go on to their end if `run-boxes` itself is killed or its terminal is closed. The sessions start one after the other without waiting, but not at the same instant; each log has its own `session_start`.
 - **States.** One tab-separated line per change: time, box, subject, state, details. The states are `running`, `disconnected`, `reconnected`, `log-failing`, `log-recovered`, `finished`, `error`, and `interrupted`. `log-failing` means that the log cannot be written for now (see [When the disk is slow or full](serial.md#when-the-disk-is-slow-or-full)); on Windows it is not shown. What a failed box said goes to stderr with its name.
-- **A port that fails.** The box goes on to its exit condition and tries to open the port again, as `operant run` does (see [When the port to the device fails](serial.md#when-the-port-fails)). `run-boxes` prints `disconnected` when the port is gone and `reconnected` when it is open again, with the port and how long it was gone:
+- **A port that fails.** The box goes on to its exit condition and tries to open the port again, as `operantkit-py run` does (see [When the port to the device fails](serial.md#when-the-port-fails)). `run-boxes` prints `disconnected` when the port is gone and `reconnected` when it is open again, with the port and how long it was gone:
 
   ```text
   09:41:10	box1	R01	disconnected	/dev/cu.usbmodem1: trying to open it again
@@ -60,7 +60,7 @@ To try it without a device, replace each `port` line with `backend = "virtual"`.
 - **One feeder for several boxes.** Give them the same `reinforcer_port`, at one baud rate (see [Two subjects, one feeder](serial.md#two-subjects-one-feeder)).
 - **Exit status.** `0`: every box finished, also when a port was gone for some of the time. `1`: a box ended with an error. `2`: no box was started. `130`: Ctrl-C.
 
-A box that is not in the table can still be run by hand with `operant run` at the same time.
+A box that is not in the table can still be run by hand with `operantkit-py run` at the same time.
 
 ## Limitations
 

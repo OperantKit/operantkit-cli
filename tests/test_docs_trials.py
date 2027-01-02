@@ -24,7 +24,7 @@ def test_commands_run_and_the_shown_log_is_real(
     shown: list[str] = []
     for block in _BASH.findall(text):
         for line in block.replace("\\\n", " ").splitlines():
-            if line.startswith("operant "):
+            if line.startswith("operantkit-py "):
                 assert main(shlex.split(line)[1:]) == 0
             elif line.startswith("# "):
                 shown.append(line.removeprefix("# "))

@@ -2,16 +2,16 @@
 
 :gb: [English](../en/diagnostics.md)
 
-`operant` が処理しないエラーが起きると、コマンドは終了コード `1` で終わります。stderr には 2 行が出て、Python の traceback を含む詳細は JSON ファイル 1 つ (診断バンドル) に書かれます:
+`operantkit-py` が処理しないエラーが起きると、コマンドは終了コード `1` で終わります。stderr には 2 行が出て、Python の traceback を含む詳細は JSON ファイル 1 つ (診断バンドル) に書かれます:
 
 ```text
-operant: internal error: RuntimeError: drive: did not finish within 3 steps
-operant: diagnostic bundle: ~/.operantkit/crash/20261125T134706Z-32644.json
+operantkit-py: internal error: RuntimeError: drive: did not finish within 3 steps
+operantkit-py: diagnostic bundle: ~/.operantkit/crash/20261125T134706Z-32644.json
 ```
 
 落ちる前に書いたイベントは、`--output` のログに残ります。終了コード `2`、Ctrl-C、Python がパッケージを import する間のエラー、Python のコードから `operantkit_cli.cli.main([...])` を呼んだときは、バンドルを書きません。
 
-`run-boxes` では、このように落ちた箱ごとに 1 つのバンドルを書きます。stderr の 2 行には箱の名前が付き、バンドルにはその箱の `operant run` のコマンドが入ります。
+`run-boxes` では、このように落ちた箱ごとに 1 つのバンドルを書きます。stderr の 2 行には箱の名前が付き、バンドルにはその箱の `operantkit-py run` のコマンドが入ります。
 
 ## 置き場
 

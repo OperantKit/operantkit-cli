@@ -1,4 +1,4 @@
-"""``operant run`` with matching-to-sample and Go/NoGo."""
+"""``operantkit-py run`` with matching-to-sample and Go/NoGo."""
 
 from __future__ import annotations
 

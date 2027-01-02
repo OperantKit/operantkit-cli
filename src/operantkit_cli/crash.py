@@ -87,8 +87,8 @@ def excepthook(
     except Exception:  # the traceback must not be lost
         sys.__excepthook__(exc_type, exc, tb)
         return
-    print(f"operant: internal error: {summary}", file=sys.stderr)
-    print(f"operant: diagnostic bundle: {hide_home(str(path))}", file=sys.stderr)
+    print(f"operantkit-py: internal error: {summary}", file=sys.stderr)
+    print(f"operantkit-py: diagnostic bundle: {hide_home(str(path))}", file=sys.stderr)
 
 
 def _interrupted(exc: BaseException) -> bool:

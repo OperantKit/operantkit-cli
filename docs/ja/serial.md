@@ -10,7 +10,7 @@ computer -> device   {"cmd": "reinforcer", "op": 0, "duration": 0.5}
 ```
 
 ```bash
-operant run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
+operantkit-py run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
     --output crf.okl --exit-reinforcers 20
 ```
 
@@ -18,7 +18,7 @@ operant run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
 並立スケジュールでは、`op` がどのオペランダムかを表します。`Conc(...)` の 1 つ目の成分が 0、2 つ目が 1、… です。機器は反応の行にこの番号を入れ、その成分の強化子の命令も同じ番号で受け取ります。オペランダムはすべて `--port` につなぎ、命令はすべてそのポートか `--reinforcer-port` に送ります。どの成分にも当たらない `op` の反応は記録せず、その `op` ごとに 1 回だけ標準エラー出力で知らせます。
 
 ```bash
-operant run --backend serial --port /dev/cu.usbmodem1 --schedule "Conc(VI 30-s, VI 60-s, COD=2-s)" \
+operantkit-py run --backend serial --port /dev/cu.usbmodem1 --schedule "Conc(VI 30-s, VI 60-s, COD=2-s)" \
     --output conc.okl --exit-time 1800
 ```
 
@@ -27,22 +27,22 @@ operant run --backend serial --port /dev/cu.usbmodem1 --schedule "Conc(VI 30-s, 
 これは `--decision host` (既定) の動き方で、随伴性はこのプロセスが判断し、ヘッダには `decision = "host"` が入ります。`--decision device` にすると、`--port` の機器が随伴性を判断します。コマンドは `load` と `start` を送って機器の事象を記録し、`--exit-reinforcers` (必須) の回数の強化子で止めます。ヘッダには `decision = "device"`、`clock_type = "device"`、`device_firmware`、`session_start` (`started` の時点の機器の `ts`) が入り、各行は機器の `ts` を持ちます (機器が再起動した後は[下](#on-a-device-that-decides)を参照)。機器が判断できないスケジュール (複合スケジュールや、`@algorithm("fleshler-hoffman", seed=N)` の無い乱数のスケジュール) は、ログを作る前・`start` を送る前に終了コード 2 で断り、`--decision host` で走らせるよう案内します。`--backend virtual` と `--decision` を組んだときも終了コード 2 です。
 
 ```bash
-operant run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
+operantkit-py run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
     --output crf.okl --exit-reinforcers 20 --decision device
 ```
 
 ## ポートを読むのは 1 つだけ
 
-同じポートから 2 つのプログラムが反応を読むと、どちらにも一部しか届きません。そのため `operant run` は、別の `operant run` が読んでいる `--port` を終了コード 2 で断ります。それでも動かすときは `--share-port` を付けます。ヘッダに `shared_port = true` が入りますが、先に走っていたセッションのログには入りません。別のセッションが読んでいるポートへ強化子の命令を送ることは、これに当たりません。ポートに鍵を掛けないプログラム (シリアルモニタなど) には気づけません。Windows では、フラグに関係なく、シリアルポートを開けるプログラムは一度に 1 つです。
+同じポートから 2 つのプログラムが反応を読むと、どちらにも一部しか届きません。そのため `operantkit-py run` は、別の `operantkit-py run` が読んでいる `--port` を終了コード 2 で断ります。それでも動かすときは `--share-port` を付けます。ヘッダに `shared_port = true` が入りますが、先に走っていたセッションのログには入りません。別のセッションが読んでいるポートへ強化子の命令を送ることは、これに当たりません。ポートに鍵を掛けないプログラム (シリアルモニタなど) には気づけません。Windows では、フラグに関係なく、シリアルポートを開けるプログラムは一度に 1 つです。
 
 ## 被験体 2 匹で給餌器 1 台
 
 `--reinforcer-port DEVICE` を付けると、強化子の命令を、反応を受け取る機器とは別の機器に送ります。複数のセッションが同じ給餌器を指定できるので、2 匹が別々の機器で、それぞれのスケジュールで反応し、同じ 1 台から餌を受け取る実験ができます:
 
 ```bash
-operant run --backend serial --port /dev/cu.lever1 --reinforcer-port /dev/cu.feeder \
+operantkit-py run --backend serial --port /dev/cu.lever1 --reinforcer-port /dev/cu.feeder \
     --schedule "VI 30-s" --output subject1.okl --exit-time 1800 &
-operant run --backend serial --port /dev/cu.lever2 --reinforcer-port /dev/cu.feeder \
+operantkit-py run --backend serial --port /dev/cu.lever2 --reinforcer-port /dev/cu.feeder \
     --schedule "FR 10" --output subject2.okl --exit-time 1800 &
 wait
 ```

@@ -16,12 +16,12 @@ Examples
 Run an FR(3) session against a virtual Poisson subject until 5
 reinforcers have been delivered::
 
-    operant run --schedule "FR3" --output fr3.okl \\
+    operantkit-py run --schedule "FR3" --output fr3.okl \\
         --exit-reinforcers 5 --virtual-rate-hz 5.0
 
 Run CRF against a device on a serial port until 20 reinforcers::
 
-    operant run --backend serial --port /dev/cu.usbmodem1 \\
+    operantkit-py run --backend serial --port /dev/cu.usbmodem1 \\
         --schedule "CRF" --output crf.okl --exit-reinforcers 20
 
 ``--reinforcer-port`` sends the reinforcer commands to another device, which
@@ -30,14 +30,14 @@ other sessions may be sending to at the same time.
 Run matching-to-sample for 20 trials with a virtual subject that is correct on
 80 % of them, and delay conditioning for 10 trials::
 
-    operant run --schedule "MTS(comparisons=3, consequence=CRF, ITI=5-s)" \\
+    operantkit-py run --schedule "MTS(comparisons=3, consequence=CRF, ITI=5-s)" \\
         --output mts.okl --exit-trials 20 --virtual-accuracy 0.8
-    operant run --schedule "Pair.ForwardDelay(tone, food, isi=10-s, cs_duration=10-s)" \\
+    operantkit-py run --schedule "Pair.ForwardDelay(tone, food, isi=10-s, cs_duration=10-s)" \\
         --output delay.okl --trials 10 --iti 60
 
 Run one session per box from a table of boxes and subjects::
 
-    operant run-boxes boxes.toml
+    operantkit-py run-boxes boxes.toml
 """
 
 from __future__ import annotations
@@ -146,7 +146,7 @@ _LOCK_UNSUPPORTED = frozenset(
     {errno.ENOTSUP, errno.EOPNOTSUPP, errno.EINVAL, errno.ENOLCK, errno.ENOSYS}
 )
 
-# Exit statuses of ``operant run`` (0 = finished, 1 = an unhandled error).
+# Exit statuses of ``operantkit-py run`` (0 = finished, 1 = an unhandled error).
 EXIT_FAILURE = 1
 EXIT_USAGE = 2
 
@@ -318,15 +318,15 @@ def _run_device(args: argparse.Namespace, port, until_written: contextlib.ExitSt
             reopen=functools.partial(_open_port, args),
         )
     except DeviceDisconnected as exc:  # lost while loading or starting
-        print(f"operant: error: {exc}", file=sys.stderr)
+        print(f"operantkit-py: error: {exc}", file=sys.stderr)
         print(
-            "operant: no log was written; if the device received the start command, "
+            "operantkit-py: no log was written; if the device received the start command, "
             "it may still be running the schedule on its own",
             file=sys.stderr,
         )
         return EXIT_USAGE
     for line in logs[0].summary(outcome, args.port, args.output):
-        print(f"operant: {line}", file=sys.stderr)
+        print(f"operantkit-py: {line}", file=sys.stderr)
     return 0
 
 
@@ -685,7 +685,7 @@ def _run(
         )
     finally:
         for line in connections.summary(clock(), args.output):
-            print(f"operant: {line}", file=sys.stderr)
+            print(f"operantkit-py: {line}", file=sys.stderr)
     return 0
 
 
@@ -804,8 +804,8 @@ _INPUT_ERRORS = (DslError, ScheduleConfigError, ValueError, OSError)
 
 
 def _why_refused(argv: Sequence[str]) -> str | None:
-    """Return why ``operant`` would refuse ``argv`` (``run ...``), or ``None``."""
-    parser = TableRunParser(prog="operant run", add_help=False, allow_abbrev=False)
+    """Return why ``operantkit-py`` would refuse ``argv`` (``run ...``), or ``None``."""
+    parser = TableRunParser(prog="operantkit-py run", add_help=False, allow_abbrev=False)
     add_run_arguments(parser)
     try:
         _check_run(parser.parse_args(list(argv[1:])))
@@ -824,7 +824,7 @@ def _told_to_start() -> bool:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Entry point used by the ``operant`` console script.
+    """Entry point used by the ``operantkit-py`` console script.
 
     Called without ``argv`` (the command line), an unhandled exception
     writes a diagnostic bundle; called with ``argv`` (from Python), it only

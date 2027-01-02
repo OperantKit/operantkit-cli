@@ -5,7 +5,7 @@
 **強化スケジュールを 1 行渡せば、セッションが走ります。** 最初の動物を実験箱に入れる前に、何分かかるかまで分かるコマンドです。
 
 ```bash
-operant run --schedule "Alt(FR 20, FI 60-s)" --exit-reinforcers 40 --dry-run
+operantkit-py run --schedule "Alt(FR 20, FI 60-s)" --exit-reinforcers 40 --dry-run
 #                                     median       min       max
 # session length (s)                  817.30    766.75    870.00
 # reinforcers                             40        40        40
@@ -42,7 +42,7 @@ Python 3.11 以上で使えます。
 ## 1 行に 1 つ、出来事が残る
 
 ```bash
-operant run --schedule "FI 60-s" --output fi60.txt --exit-reinforcers 5
+operantkit-py run --schedule "FI 60-s" --output fi60.txt --exit-reinforcers 5
 tail -n 5 fi60.txt
 # 303.2835146090036	reinforcer_start	5	1.0	-
 # 303.2835146090036	state_change	RUNNING	REINFORCING
@@ -78,7 +78,7 @@ output = "day01/R02.okl"
 schedule = "FR 10"                 # この箱だけ
 ```
 
-`operant run-boxes boxes.toml` で、全部の箱が始まります。1 つの箱が止まっても、ほかの箱は止まりません。[複数の箱を同時に動かす →](docs/ja/run-boxes.md)
+`operantkit-py run-boxes boxes.toml` で、全部の箱が始まります。1 つの箱が止まっても、ほかの箱は止まりません。[複数の箱を同時に動かす →](docs/ja/run-boxes.md)
 
 ## 書き方の例
 
@@ -96,7 +96,7 @@ Go/NoGo と、レスポンデント条件づけの手続きも走ります。[�
 
 ## コマンドで足りなくなったら
 
-`operant` は、次のパッケージをつないだものです。同じ部品を、自分のプログラムからも使えます。
+`operantkit-py` は、次のパッケージをつないだものです。同じ部品を、自分のプログラムからも使えます。
 
 | 工程 | パッケージ |
 |---|---|

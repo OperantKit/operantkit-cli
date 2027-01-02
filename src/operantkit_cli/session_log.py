@@ -20,8 +20,8 @@ RETRY_INTERVAL_S = 1.0
 GIVE_UP_AFTER_S = 5.0  # after the end of the session
 
 # ``run-boxes`` looks for these at the start of what a session says.
-FAILING = "operant: the log cannot be written: "
-RECOVERED = "operant: the log is written again, with the lines that were kept"
+FAILING = "operantkit-py: the log cannot be written: "
+RECOVERED = "operantkit-py: the log is written again, with the lines that were kept"
 
 
 class LogIncompleteError(Exception):
@@ -65,7 +65,7 @@ def session_log(output: Path, *, background: bool) -> Iterator[OklSink]:
 
 
 def _incomplete(exc: OSError) -> str:
-    return f"operant: error: the log is not complete: {exc}"
+    return f"operantkit-py: error: the log is not complete: {exc}"
 
 
 def _say(line: str) -> None:

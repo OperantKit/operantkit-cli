@@ -1,4 +1,4 @@
-"""``operant run-boxes``: one ``operant run`` process per operant box.
+"""``operantkit-py run-boxes``: one ``operantkit-py run`` process per operant box.
 
 The table is a TOML file with one ``[[box]]`` per box. Every session is its
 own process, so a box that fails or is killed does not stop the others, and
@@ -35,7 +35,7 @@ START = "start"
 _POLL_S = 0.1
 _POSIX = os.name == "posix"
 
-# Keys of a box and the options of ``operant run`` they become.
+# Keys of a box and the options of ``operantkit-py run`` they become.
 _FLAGS = {
     "name": "--box",
     "subject": "--subject",
@@ -63,7 +63,7 @@ _REQUIRED = ("name", "subject", "output")
 # A box that gives one of these replaces the default for the other.
 _ALTERNATIVES = (("schedule", "schedule_file"), ("exit_time", "exit_reinforcers"))
 
-# Exit statuses, those of ``operant run`` where they mean the same.
+# Exit statuses, those of ``operantkit-py run`` where they mean the same.
 _FINISHED, _FAILED, _REFUSED, _INTERRUPTED = 0, 1, 2, 130
 
 _READ_AT_ONCE = 1 << 20  # bytes; a line longer than this is not one of ours
@@ -204,7 +204,7 @@ def find_problems(
 ) -> list[tuple[Box, str]]:
     """Return everything that is wrong with the boxes, in the table's order.
 
-    ``why_refused`` says why ``operant`` would refuse a command line.
+    ``why_refused`` says why ``operantkit-py`` would refuse a command line.
     """
     found: list[tuple[Box, str]] = []
     names: set[str] = set()
@@ -363,7 +363,7 @@ def run_boxes(table: Path, why_refused: Callable[[Sequence[str]], str | None]) -
     try:
         boxes = load_table(table)
     except (ValueError, OSError) as exc:
-        print(f"operant: error: {exc}", file=sys.stderr)
+        print(f"operantkit-py: error: {exc}", file=sys.stderr)
         return _REFUSED
 
     problems = find_problems(boxes, why_refused)
@@ -390,21 +390,21 @@ def run_boxes(table: Path, why_refused: Callable[[Sequence[str]], str | None]) -
         if problems:
             _give_up(sessions)
             for box, problem in problems:
-                print(f"operant: error: {box.label}: {problem}", file=sys.stderr)
-            print("operant: no box was started", file=sys.stderr)
+                print(f"operantkit-py: error: {box.label}: {problem}", file=sys.stderr)
+            print("operantkit-py: no box was started", file=sys.stderr)
             return _REFUSED
     except KeyboardInterrupt:
         _give_up(sessions)
         silent = ", ".join(s.box.label for s in waiting)
-        print("operant: interrupted; no box was started", file=sys.stderr)
+        print("operantkit-py: interrupted; no box was started", file=sys.stderr)
         if silent:
-            print(f"operant: not ready yet: {silent}", file=sys.stderr)
+            print(f"operantkit-py: not ready yet: {silent}", file=sys.stderr)
         return _INTERRUPTED
     return _watch(sessions)
 
 
 def _refusal(session: _Session) -> list[str]:
-    lines = [line.removeprefix("operant: error: ") for line in session.messages()]
+    lines = [line.removeprefix("operantkit-py: error: ") for line in session.messages()]
     return lines or [f"its process ended with status {session.process.returncode}"]
 
 
@@ -465,8 +465,8 @@ def _report_end(session: _Session, interrupted: bool) -> int:
     how = f"ended by signal {-code}" if code < 0 else f"exit status {code}"
     _report(session.box, "error", f"{how}, {log}")
     for line in session.messages():
-        text = line.removeprefix("operant: ")
-        _say(f"operant: box {session.box.options['name']}: {text}", sys.stderr)
+        text = line.removeprefix("operantkit-py: ")
+        _say(f"operantkit-py: box {session.box.options['name']}: {text}", sys.stderr)
     return code
 
 

@@ -1,4 +1,4 @@
-"""Tests for the ``operant`` CLI."""
+"""Tests for the ``operantkit-py`` CLI."""
 
 from __future__ import annotations
 
@@ -233,7 +233,7 @@ def test_main_run_reports_invalid_schedule_without_traceback(
     )
     assert rc == 2
     err = capsys.readouterr().err
-    assert err.startswith("operant: error: ")
+    assert err.startswith("operantkit-py: error: ")
     assert "Traceback" not in err
 
 
@@ -241,7 +241,7 @@ def test_main_run_reports_invalid_schedule_without_traceback(
 def test_main_run_lets_internal_errors_surface(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Only input errors become ``operant: error``; runtime bugs propagate."""
+    """Only input errors become ``operantkit-py: error``; runtime bugs propagate."""
     import operantkit_cli.cli as cli
 
     def broken_drive(*_args: object, **_kwargs: object) -> None:

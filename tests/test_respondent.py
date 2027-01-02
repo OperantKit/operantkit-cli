@@ -1,4 +1,4 @@
-"""``operant run`` with the respondent (CS-US) procedures."""
+"""``operantkit-py run`` with the respondent (CS-US) procedures."""
 
 from __future__ import annotations
 

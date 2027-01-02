@@ -119,8 +119,8 @@ def test_unhandled_exception_exits_nonzero_and_names_the_bundle(tmp_path: Path) 
     (path,) = (tmp_path / "crash").glob("*.json")
     assert result.returncode == 1
     assert result.stderr.splitlines() == [
-        "operant: internal error: RuntimeError: drive: did not finish within 3 steps",
-        f"operant: diagnostic bundle: {crash.hide_home(str(path))}",
+        "operantkit-py: internal error: RuntimeError: drive: did not finish within 3 steps",
+        f"operantkit-py: diagnostic bundle: {crash.hide_home(str(path))}",
     ]
 
 
@@ -174,7 +174,7 @@ def test_unwritable_directory_falls_back_to_the_temporary_directory(tmp_path: Pa
 
     (path,) = (tmp / "operantkit-crash").glob("*.json")
     assert set(json.loads(path.read_text(encoding="utf-8"))) == REQUIRED
-    assert "operant: diagnostic bundle: " in result.stderr
+    assert "operantkit-py: diagnostic bundle: " in result.stderr
 
 
 def _raised(exc: BaseException) -> tuple[type[BaseException], BaseException, object]:
@@ -276,7 +276,7 @@ def test_summary_is_one_line_and_survives_a_broken_str(
 
     lines = capsys.readouterr().err.splitlines()
     assert len(lines) == 4
-    assert lines[0] == "operant: internal error: RuntimeError: first"
+    assert lines[0] == "operantkit-py: internal error: RuntimeError: first"
     assert lines[2].endswith("Broken")
 
 

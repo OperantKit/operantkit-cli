@@ -1,8 +1,8 @@
-"""Calibration of ``operant run --dry-run`` against real virtual runs.
+"""Calibration of ``operantkit-py run --dry-run`` against real virtual runs.
 
 The dry run predicts a session with the subject seeds ``--seed`` ..
 ``--seed + reps - 1``. These tests run the real command
-(``operant run --backend virtual --output``) and read the OKL log back:
+(``operantkit-py run --backend virtual --output``) and read the OKL log back:
 
 1. With the same subject seed, a dry-run repetition and the real run give
    the same session length, reinforcer count and inter-reinforcer interval.
@@ -51,7 +51,7 @@ EXCHANGEABLE_COVERAGE = 19 / 21  # P(new run inside min-max of 20 runs)
 
 
 def _real_run(out: Path, schedule: str, extra: tuple[str, ...], seed: int) -> RunResult:
-    """Run ``operant run`` on the virtual backend and summarize its OKL log."""
+    """Run ``operantkit-py run`` on the virtual backend and summarize its OKL log."""
     status = main(
         ["run", "--schedule", schedule, *extra, "--seed", str(seed), "--output", str(out)]
     )

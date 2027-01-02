@@ -5,7 +5,7 @@
 **Give it one line of schedule, and the session runs.** Before the first animal goes into the chamber, this command also tells you how many minutes it will take.
 
 ```bash
-operant run --schedule "Alt(FR 20, FI 60-s)" --exit-reinforcers 40 --dry-run
+operantkit-py run --schedule "Alt(FR 20, FI 60-s)" --exit-reinforcers 40 --dry-run
 #                                     median       min       max
 # session length (s)                  817.30    766.75    870.00
 # reinforcers                             40        40        40
@@ -42,7 +42,7 @@ If the device is a microcontroller, it can make the reinforcement decisions itse
 ## One event, one line
 
 ```bash
-operant run --schedule "FI 60-s" --output fi60.txt --exit-reinforcers 5
+operantkit-py run --schedule "FI 60-s" --output fi60.txt --exit-reinforcers 5
 tail -n 5 fi60.txt
 # 303.2835146090036	reinforcer_start	5	1.0	-
 # 303.2835146090036	state_change	RUNNING	REINFORCING
@@ -78,7 +78,7 @@ output = "day01/R02.okl"
 schedule = "FR 10"                 # this box only
 ```
 
-`operant run-boxes boxes.toml` starts every box. If one stops, the others keep going. [Several boxes at once →](docs/en/run-boxes.md)
+`operantkit-py run-boxes boxes.toml` starts every box. If one stops, the others keep going. [Several boxes at once →](docs/en/run-boxes.md)
 
 ## Examples of options
 
@@ -96,7 +96,7 @@ Go/NoGo and respondent conditioning procedures run too. [Trial-based and respond
 
 ## When you outgrow the command
 
-`operant` joins the packages below. You can use the same parts from your own program.
+`operantkit-py` joins the packages below. You can use the same parts from your own program.
 
 | Step | Package |
 |---|---|

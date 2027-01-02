@@ -2,16 +2,16 @@
 
 :jp: [日本語版](../ja/diagnostics.md)
 
-An error that `operant` does not handle ends the command with status `1`. stderr gets two lines, and the details, including the Python traceback, go to one JSON file, the diagnostic bundle:
+An error that `operantkit-py` does not handle ends the command with status `1`. stderr gets two lines, and the details, including the Python traceback, go to one JSON file, the diagnostic bundle:
 
 ```text
-operant: internal error: RuntimeError: drive: did not finish within 3 steps
-operant: diagnostic bundle: ~/.operantkit/crash/20261125T134706Z-32644.json
+operantkit-py: internal error: RuntimeError: drive: did not finish within 3 steps
+operantkit-py: diagnostic bundle: ~/.operantkit/crash/20261125T134706Z-32644.json
 ```
 
 The events written before the failure stay in the log at `--output`. No bundle is written for status `2`, for Ctrl-C, for an error while Python imports the packages, or when Python code calls `operantkit_cli.cli.main([...])`.
 
-With `run-boxes`, each box that fails this way writes a bundle of its own. The two lines on stderr then name the box, and the bundle holds the `operant run` command of that box.
+With `run-boxes`, each box that fails this way writes a bundle of its own. The two lines on stderr then name the box, and the bundle holds the `operantkit-py run` command of that box.
 
 ## Where it is written
 

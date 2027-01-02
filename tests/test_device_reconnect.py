@@ -1,4 +1,4 @@
-"""``operant run --decision device`` when the port, the device or its run goes away.
+"""``operantkit-py run --decision device`` when the port, the device or its run goes away.
 
 The session goes on to ``--exit-reinforcers`` or ``--max-duration``, and the
 log alone says what happened, in session times that never go back. The last
@@ -202,7 +202,7 @@ def test_the_log_tells_a_short_outage_and_goes_on(
     assert [c["cmd"] for c in bench.device.commands].count("load") == 1
     assert [c["cmd"] for c in bench.device.commands].count("start") == 1
     err = capsys.readouterr().err
-    assert f"operant: {LEVER} was disconnected 1 time" in err
+    assert f"operantkit-py: {LEVER} was disconnected 1 time" in err
     assert "may have delivered more reinforcers than the" in err
     assert str(output) in err
 

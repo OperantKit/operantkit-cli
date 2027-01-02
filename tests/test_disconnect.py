@@ -1,4 +1,4 @@
-"""``operant run --backend serial`` when the port goes away for good.
+"""``operantkit-py run --backend serial`` when the port goes away for good.
 
 See ``test_reconnect`` and ``test_device_reconnect`` for ports that come back.
 
@@ -153,7 +153,7 @@ def test_device_disconnect_while_loading_leaves_no_log(
     assert not output.exists()
     assert not port.sent("start")
     err = capsys.readouterr().err
-    assert err.startswith(f"operant: error: device disconnected during write: {NOT_WRITTEN}\n")
+    assert err.startswith(f"operantkit-py: error: device disconnected during write: {NOT_WRITTEN}\n")
     assert "no log was written" in err
     assert "the times are in the log" not in err
 

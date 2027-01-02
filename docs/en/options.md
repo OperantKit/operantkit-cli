@@ -1,8 +1,8 @@
-# Options of `operant run`
+# Options of `operantkit-py run`
 
 :jp: [日本語版](../ja/options.md)
 
-`operant` has two subcommands: `run` runs one session, and `run-boxes` runs one per operant box (see [Several boxes at once](run-boxes.md)). For `run`, `--schedule` accepts any [contingency-dsl](https://github.com/OperantKit/contingency-dsl) expression that [contingency-py](https://github.com/OperantKit/contingency-py) can run, for example `"FR 3"`, `"VI 60-s"`, or `"Conc(VI 30-s, VI 60-s, COD=2-s)"` (COD: changeover delay). Give exactly one of `--exit-reinforcers`, `--exit-time` and `--exit-trials`. `python -m operantkit_cli run ...` is the same command.
+`operantkit-py` has two subcommands: `run` runs one session, and `run-boxes` runs one per operant box (see [Several boxes at once](run-boxes.md)). For `run`, `--schedule` accepts any [contingency-dsl](https://github.com/OperantKit/contingency-dsl) expression that [contingency-py](https://github.com/OperantKit/contingency-py) can run, for example `"FR 3"`, `"VI 60-s"`, or `"Conc(VI 30-s, VI 60-s, COD=2-s)"` (COD: changeover delay). Give exactly one of `--exit-reinforcers`, `--exit-time` and `--exit-trials`. `python -m operantkit_cli run ...` is the same command.
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -38,7 +38,7 @@ Each component of `Conc(...)` gets its own operandum (the lever or key the subje
 Variable values follow the Fleshler and Hoffman (1962) progression. `--seed` seeds only the subject; to fix the schedule values, seed them in the expression:
 
 ```bash
-operant run --schedule $'@algorithm("fleshler-hoffman", n=12, seed=42)\nConc(VI 30-s, VI 60-s)' \
+operantkit-py run --schedule $'@algorithm("fleshler-hoffman", n=12, seed=42)\nConc(VI 30-s, VI 60-s)' \
     --output conc.okl --exit-time 1800 --seed 0
 ```
 

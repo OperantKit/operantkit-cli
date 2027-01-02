@@ -108,7 +108,7 @@ jobs:
           }
           mkdir "$RUNNER_TEMP/readme"
           readme_blocks "pip install" > "$RUNNER_TEMP/readme/install.sh"
-          readme_blocks "operant run" > "$RUNNER_TEMP/readme/example.sh"
+          readme_blocks "operantkit-py run" > "$RUNNER_TEMP/readme/example.sh"
           # A README without them must fail here instead of running an empty script.
           for script in install example; do
             [ -s "$RUNNER_TEMP/readme/$script.sh" ] \
@@ -119,9 +119,9 @@ jobs:
         working-directory: ${{ runner.temp }}/readme
         run: bash -e install.sh
 
-      - name: operant --help
+      - name: operantkit-py --help
         working-directory: ${{ runner.temp }}/readme
-        run: operant --help
+        run: operantkit-py --help
 
       - name: Run the example blocks
         working-directory: ${{ runner.temp }}/readme

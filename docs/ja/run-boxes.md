@@ -2,7 +2,7 @@
 
 :gb: [English](../en/run-boxes.md)
 
-`operant run-boxes TABLE` は、どの箱にどの被験体を入れるかの表を読み、オペラント箱ごとに 1 つのセッションを、まとめて走らせます。表は [TOML](https://toml.io) のファイルです。例 (`boxes.toml`):
+`operantkit-py run-boxes TABLE` は、どの箱にどの被験体を入れるかの表を読み、オペラント箱ごとに 1 つのセッションを、まとめて走らせます。表は [TOML](https://toml.io) のファイルです。例 (`boxes.toml`):
 
 ```toml
 [defaults]                        # 箱の側に書かなかったときの値
@@ -25,7 +25,7 @@ schedule = "FR 10"                 # この箱だけ
 ```
 
 ```bash
-operant run-boxes boxes.toml
+operantkit-py run-boxes boxes.toml
 # 09:30:02	box1	R01	running	pid 4101, log day01/R01.okl
 # 09:30:02	box2	R02	running	pid 4102, log day01/R02.okl
 # 10:00:02	box1	R01	finished	log day01/R01.okl
@@ -40,15 +40,15 @@ operant run-boxes boxes.toml
 | `schedule` か `schedule_file` | contingency-dsl の式か、式を書いたテキストファイル |
 | `port` か `backend` | `port` だけを書くと `backend = "serial"` になる。どちらも無ければ仮想被験体 |
 | `share_port` | `true` なら、同じ `port` を複数の箱が読むことを許す (下を参照) |
-| `session_name` | `operant run` の `--name` |
-| `baud`・`reinforcer_port`・`reinforcer_baud`・`decision`・`exit_reinforcers`・`exit_time`・`reinforcer_duration`・`max_duration`・`max_steps`・`poll_interval`・`virtual_rate_hz`・`seed` | `operant run` の同じ名前のフラグ |
+| `session_name` | `operantkit-py run` の `--name` |
+| `baud`・`reinforcer_port`・`reinforcer_baud`・`decision`・`exit_reinforcers`・`exit_time`・`reinforcer_duration`・`max_duration`・`max_steps`・`poll_interval`・`virtual_rate_hz`・`seed` | `operantkit-py run` の同じ名前のフラグ |
 
 `[defaults]` には `name`・`subject`・`output` 以外のキーを書けます。パスは表のあるディレクトリから見た位置です。
 
 - **始めるときは全部か、なしか。** どのセッションも始めないうちに、全部の箱の指定を調べ、ポートを開きます。1 つでも誤りがあれば、どの箱も始めず、ログも書きません。誤りのある箱は全部 stderr に出ます (`decision = "device"` の機器は、始まった後にスケジュールを断ることがあり、その箱は `error` で終わります)。すでにある `output` は断るので、日ごとに新しいパスを書いてください。
-- **始まった後は互いに独立。** 箱ごとに別の `operant run` のプロセスです。1 つの箱がエラーで止まっても、ほかの箱は止まりません。`run-boxes` 自身が強制終了されても、端末を閉じても、箱は最後まで走ります。セッションは待ち時間なしに順に始まりますが、同じ瞬間ではありません。`session_start` はログごとに入ります。
+- **始まった後は互いに独立。** 箱ごとに別の `operantkit-py run` のプロセスです。1 つの箱がエラーで止まっても、ほかの箱は止まりません。`run-boxes` 自身が強制終了されても、端末を閉じても、箱は最後まで走ります。セッションは待ち時間なしに順に始まりますが、同じ瞬間ではありません。`session_start` はログごとに入ります。
 - **状態。** 変わるたびに、時刻・箱・被験体・状態・詳細をタブ区切りで 1 行出します。状態は `running` (走行中)、`disconnected` (切断中)、`reconnected` (再接続した)、`log-failing` (ログを書けない。[ディスクが遅いとき・いっぱいのとき](serial.md#ディスクが遅いときいっぱいのとき)を参照。Windows では出ない)、`log-recovered` (また書けた)、`finished` (終了)、`error` (誤り)、`interrupted` (中断) です。失敗した箱のメッセージは、箱の名前を付けて stderr に出します。
-- **ポートが切れたとき。** その箱も終了条件まで走り続け、`operant run` と同じようにポートを開き直そうとします ([機器とのポートが切れたとき](serial.md#when-the-port-fails)を参照)。`run-boxes` は、ポートが切れたときに `disconnected`、また開いたときに `reconnected` の行を、ポートの名前と切れていた秒数を付けて出します:
+- **ポートが切れたとき。** その箱も終了条件まで走り続け、`operantkit-py run` と同じようにポートを開き直そうとします ([機器とのポートが切れたとき](serial.md#when-the-port-fails)を参照)。`run-boxes` は、ポートが切れたときに `disconnected`、また開いたときに `reconnected` の行を、ポートの名前と切れていた秒数を付けて出します:
 
   ```text
   09:41:10	box1	R01	disconnected	/dev/cu.usbmodem1: trying to open it again
@@ -60,7 +60,7 @@ operant run-boxes boxes.toml
 - **複数の箱で給餌器 1 台。** 同じ `reinforcer_port` を、同じ通信速度で書きます ([被験体 2 匹で給餌器 1 台](serial.md#被験体-2-匹で給餌器-1-台)を参照)。
 - **終了コード。** `0`: 全部の箱が終わった。途中でポートが切れていた場合も含む。`1`: エラーで止まった箱がある。`2`: どの箱も始めなかった。`130`: Ctrl-C。
 
-表に無い箱を、同時に `operant run` で 1 つずつ動かすこともできます。
+表に無い箱を、同時に `operantkit-py run` で 1 つずつ動かすこともできます。
 
 ## 制限
 

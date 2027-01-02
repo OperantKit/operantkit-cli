@@ -1,4 +1,4 @@
-"""The command line of ``operant``: its subcommands and their options."""
+"""The command line of ``operantkit-py``: its subcommands and their options."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ class TableRunParser(_RunParser):
 def build_parser() -> argparse.ArgumentParser:
     """Construct the top-level argparse parser."""
     parser = argparse.ArgumentParser(
-        prog="operant",
+        prog="operantkit-py",
         description=(
             "Run an OperantKit session declaratively, driven by a "
             "contingency-dsl schedule expression, against a virtual subject "

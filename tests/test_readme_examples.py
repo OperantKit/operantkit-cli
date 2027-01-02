@@ -29,7 +29,7 @@ def test_readme_example(name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPat
     command, tail, *shown = _example(name)
     argv = shlex.split(command)
     log = argv[argv.index("--output") + 1]
-    assert argv[0] == "operant"
+    assert argv[0] == "operantkit-py"
     assert tail == f"tail -n {len(shown)} {log}"
 
     monkeypatch.chdir(tmp_path)

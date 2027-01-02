@@ -1,4 +1,4 @@
-"""Tests for ``operant run --decision {host,device}``.
+"""Tests for ``operantkit-py run --decision {host,device}``.
 
 With ``--decision device`` the device on the serial port decides the
 contingency: the host sends ``load`` and ``start`` and records what the
@@ -166,7 +166,7 @@ def test_device_refuses_before_anything_starts(
     rc = main(_argv(output, schedule, "--decision", "device"))
     assert rc == 2
     err = capsys.readouterr().err
-    assert err.startswith("operant: error: ")
+    assert err.startswith("operantkit-py: error: ")
     assert "--decision host" in err
     assert not output.exists()
     assert all(not port.sent("start") for port in device["ports"])

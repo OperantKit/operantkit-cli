@@ -2,14 +2,14 @@
 
 :jp: [日本語版](../ja/trials.md)
 
-`operant run` also runs matching-to-sample, Go/NoGo, and the respondent (CS–US) procedures of [contingency-dsl](https://github.com/OperantKit/contingency-dsl). Every trial and every stimulus presentation is written to the log with its time.
+`operantkit-py run` also runs matching-to-sample, Go/NoGo, and the respondent (CS–US) procedures of [contingency-dsl](https://github.com/OperantKit/contingency-dsl). Every trial and every stimulus presentation is written to the log with its time.
 
 ## Matching-to-sample and Go/NoGo
 
 Twenty matching trials with three comparisons and a subject that is correct on 80 % of them:
 
 ```bash
-operant run --schedule "MTS(comparisons=3, consequence=CRF, ITI=5-s)" \
+operantkit-py run --schedule "MTS(comparisons=3, consequence=CRF, ITI=5-s)" \
     --output mts.okl --exit-trials 20 --virtual-accuracy 0.8
 grep trial_end mts.okl | head -n 3
 ```
@@ -19,7 +19,7 @@ The columns after the time are the trial, whether it was correct, the outcome as
 Go/NoGo is the same with another expression:
 
 ```bash
-operant run --schedule "GoNoGo(responseWindow=5s, consequence=CRF, ITI=10s)" \
+operantkit-py run --schedule "GoNoGo(responseWindow=5s, consequence=CRF, ITI=10s)" \
     --output gonogo.okl --exit-reinforcers 3
 ```
 
@@ -35,7 +35,7 @@ operant run --schedule "GoNoGo(responseWindow=5s, consequence=CRF, ITI=10s)" \
 Ten trials of delay conditioning, 60 s apart:
 
 ```bash
-operant run --schedule "Pair.ForwardDelay(tone, food, isi=10-s, cs_duration=10-s)" \
+operantkit-py run --schedule "Pair.ForwardDelay(tone, food, isi=10-s, cs_duration=10-s)" \
     --output delay.okl --trials 10 --iti 60
 grep -v '^#' delay.okl | head -n 7
 # 0.0	state_change	IDLE	RUNNING
@@ -62,9 +62,9 @@ The times within a trial come from the expression, through `contingency.responde
 An option that the expression already fixes is refused, so that the log cannot differ from what was typed. The header says which stimulus is the CS and which the US.
 
 ```bash
-operant run --schedule "Extinction(tone)" \
+operantkit-py run --schedule "Extinction(tone)" \
     --output extinction.okl --trials 20 --iti 60 --cs-duration 10
-operant run --schedule "Contingency(0.8, 0.2)" --dry-run \
+operantkit-py run --schedule "Contingency(0.8, 0.2)" --dry-run \
     --trials 20 --iti 0 --cs-duration 120 --us-onset 60 --cs tone --us shock
 ```
 

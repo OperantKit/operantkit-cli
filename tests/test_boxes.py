@@ -1,4 +1,4 @@
-"""``operant run-boxes``: one session per box, from a table of boxes and subjects."""
+"""``operantkit-py run-boxes``: one session per box, from a table of boxes and subjects."""
 
 from __future__ import annotations
 

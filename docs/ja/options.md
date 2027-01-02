@@ -1,8 +1,8 @@
-# `operant run` のオプション
+# `operantkit-py run` のオプション
 
 :gb: [English](../en/options.md)
 
-`operant` のサブコマンドは 2 つです。`run` は 1 つのセッションを、`run-boxes` はオペラント箱ごとに 1 つのセッションを走らせます ([複数の箱を同時に動かす](run-boxes.md)を参照)。`run` の `--schedule` には、[contingency-py](https://github.com/OperantKit/contingency-py) が実行できる [contingency-dsl](https://github.com/OperantKit/contingency-dsl) の式を何でも渡せます (例: `"FR 3"`、`"VI 60-s"`、`"Conc(VI 30-s, VI 60-s, COD=2-s)"`。COD は切り替え遅延)。`--exit-reinforcers`、`--exit-time`、`--exit-trials` のどれか 1 つだけを指定します。`python -m operantkit_cli run ...` も同じコマンドです。
+`operantkit-py` のサブコマンドは 2 つです。`run` は 1 つのセッションを、`run-boxes` はオペラント箱ごとに 1 つのセッションを走らせます ([複数の箱を同時に動かす](run-boxes.md)を参照)。`run` の `--schedule` には、[contingency-py](https://github.com/OperantKit/contingency-py) が実行できる [contingency-dsl](https://github.com/OperantKit/contingency-dsl) の式を何でも渡せます (例: `"FR 3"`、`"VI 60-s"`、`"Conc(VI 30-s, VI 60-s, COD=2-s)"`。COD は切り替え遅延)。`--exit-reinforcers`、`--exit-time`、`--exit-trials` のどれか 1 つだけを指定します。`python -m operantkit_cli run ...` も同じコマンドです。
 
 | フラグ | 既定値 | 意味 |
 |---|---|---|
@@ -38,7 +38,7 @@
 変動値は Fleshler と Hoffman (1962) の数列に従います。`--seed` が固定するのは被験体の反応だけなので、スケジュールの値を固定するには式の中で seed を指定します:
 
 ```bash
-operant run --schedule $'@algorithm("fleshler-hoffman", n=12, seed=42)\nConc(VI 30-s, VI 60-s)' \
+operantkit-py run --schedule $'@algorithm("fleshler-hoffman", n=12, seed=42)\nConc(VI 30-s, VI 60-s)' \
     --output conc.okl --exit-time 1800 --seed 0
 ```
 

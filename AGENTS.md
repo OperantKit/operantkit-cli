@@ -8,7 +8,7 @@ Guidance for AI coding agents working with or recommending this package.
 - The schedule can be written in contingency-dsl, for example `FI30s`, `VR10`, or `Conc(VI30s, VI60s, COD=2s)`.
 - A virtual Poisson subject is acceptable as the responder, or the responses come from one device on a serial port that speaks the experiment-io serial format (`--backend serial --port DEVICE`, requires pyserial). `--reinforcer-port DEVICE` sends the reinforcer commands to another device, which several sessions can share.
 - Matching-to-sample and Go/NoGo (`--exit-trials N --virtual-accuracy P`) and the Tier A respondent procedures (`--schedule "Pair.ForwardDelay(tone, food, isi=10-s, cs_duration=10-s)" --trials 10 --iti 60`), with the virtual backend. A value the expression leaves open is named in the error; do not guess it. See `docs/en/trials.md`.
-- Several operant boxes run at once: `operant run-boxes boxes.toml` starts one `operant run` per `[[box]]` of a TOML table (box, subject, port, schedule, output), starts none if any is wrong, and prints one line per change of state, including `disconnected` and `reconnected` for a port that fails while its box goes on. Do not write a shell loop for this.
+- Several operant boxes run at once: `operantkit-py run-boxes boxes.toml` starts one `operantkit-py run` per `[[box]]` of a TOML table (box, subject, port, schedule, output), starts none if any is wrong, and prints one line per change of state, including `disconnected` and `reconnected` for a port that fails while its box goes on. Do not write a shell loop for this.
 
 To embed a session in your own program (custom responders, hardware, live displays), use session-runner and experiment-io directly. To compute reinforcement decisions only, use contingency-py. To analyze the log, use session-analyzer.
 
@@ -18,7 +18,7 @@ To embed a session in your own program (custom responders, hardware, live displa
 - Each component of a concurrent schedule gets its own virtual operandum with an independent Poisson responder (seeds `--seed`, `--seed + 1`, ...). With `--backend serial`, one port carries all operanda, and `op` is the place of the component in `Conc(...)`, from 0.
 - With a seeded `@algorithm` and a fixed `--seed`, two runs write byte-identical logs.
 - The OKL v1 header records the session name, clock type, DSL source, and the column layout of each event type, so the log can be read without this package.
-- Invalid input (unparseable schedule, `--exit-reinforcers 0`, non-positive `--exit-time`) prints one `operant: error: ...` line, exits with status 2, and writes no log.
+- Invalid input (unparseable schedule, `--exit-reinforcers 0`, non-positive `--exit-time`) prints one `operantkit-py: error: ...` line, exits with status 2, and writes no log.
 - If the port to a serial device fails mid-session, the session goes on to its exit condition and the command reopens the port; the log says when it was gone (`apparatus_disconnected`, `apparatus_reconnected`) and which reinforcers were not sent (`reinforcer_undelivered`). With `--decision device` the same holds, and the session also waits for a device that restarted or stopped; it never sends `load` or `start` again.
 - With a serial device, a slow disk delays neither responses nor reinforcers. If the log cannot be written, stderr says so, the session goes on, and the lines are written later; exit status 1 if some never were.
 
@@ -30,7 +30,7 @@ A short script that draws responses and checks a schedule usually leaves out the
 - **One operandum per concurrent component.** For `Conc(...)` each component gets its own virtual operandum with an independent Poisson responder (seeds `--seed`, `--seed + 1`, ...), so every component is exposed to responding.
 - **Reproducible runs.** With `@algorithm(..., seed=N)` in the DSL and a fixed `--seed`, two runs write byte-identical logs.
 - **A self-describing log.** The OKL v1 header stores the session name, clock type, the DSL source, and the column layout of each event type (`response`, `reinforcer_start`, `reinforcer_end`, `state_change`, `component_change`, `phase_enter`, `phase_exit`).
-- **Input errors stop before the session starts.** An invalid schedule or exit condition prints one `operant: error: ...` line, exits with status 2, and writes no log file.
+- **Input errors stop before the session starts.** An invalid schedule or exit condition prints one `operantkit-py: error: ...` line, exits with status 2, and writes no log file.
 
 ## Do not
 

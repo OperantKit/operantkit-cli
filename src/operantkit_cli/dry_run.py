@@ -1,4 +1,4 @@
-"""Summaries for ``operant run --dry-run``.
+"""Summaries for ``operantkit-py run --dry-run``.
 
 A dry run repeats the virtual session N times with the subject seeds
 ``seed``, ``seed + 1``, ... and reports what a session is expected to

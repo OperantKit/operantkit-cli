@@ -10,7 +10,7 @@ computer -> device   {"cmd": "reinforcer", "op": 0, "duration": 0.5}
 ```
 
 ```bash
-operant run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
+operantkit-py run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
     --output crf.okl --exit-reinforcers 20
 ```
 
@@ -18,7 +18,7 @@ operant run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
 With a concurrent schedule, `op` says which operandum: 0 for the first component of `Conc(...)`, 1 for the second, and so on. The device puts the number in each response, and gets it back in the command for the reinforcer of that component. All operanda are on `--port`, and all commands go to that port or to `--reinforcer-port`. A response whose `op` belongs to no component is not recorded; stderr says so once for each such `op`.
 
 ```bash
-operant run --backend serial --port /dev/cu.usbmodem1 --schedule "Conc(VI 30-s, VI 60-s, COD=2-s)" \
+operantkit-py run --backend serial --port /dev/cu.usbmodem1 --schedule "Conc(VI 30-s, VI 60-s, COD=2-s)" \
     --output conc.okl --exit-time 1800
 ```
 
@@ -27,22 +27,22 @@ Lines that arrived before the session starts are discarded. Session times are th
 This is `--decision host` (the default): this process decides the contingency, and the header says `decision = "host"`. With `--decision device`, the device on `--port` decides it: the command sends `load` and `start`, records the device's events, and stops after `--exit-reinforcers` reinforcers (required). The header then has `decision = "device"`, `clock_type = "device"`, `device_firmware`, and `session_start` = the device's `ts` at `started`; every line carries the device's `ts` (after a restart of the device, see [below](#on-a-device-that-decides)). A schedule the device cannot decide (a compound schedule, or a random one without `@algorithm("fleshler-hoffman", seed=N)`) is refused with exit status 2 before the log is created and before `start` is sent; the message says to run it with `--decision host`. `--decision` with `--backend virtual` is also exit status 2.
 
 ```bash
-operant run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
+operantkit-py run --backend serial --port /dev/cu.usbmodem1 --schedule "CRF" \
     --output crf.okl --exit-reinforcers 20 --decision device
 ```
 
 ## One reader per port
 
-Two programs that read responses from the same port each get only part of them. `operant run` therefore refuses, with exit status 2, a `--port` that another `operant run` is reading. If you need it anyway, `--share-port` runs the session, and the header says `shared_port = true`; the log of the session that was there first does not. Sending reinforcer commands to a port that another session reads is not affected. A program that does not lock the port, such as a serial monitor, is not noticed. On Windows a serial port opens for one program at a time, whatever the options.
+Two programs that read responses from the same port each get only part of them. `operantkit-py run` therefore refuses, with exit status 2, a `--port` that another `operantkit-py run` is reading. If you need it anyway, `--share-port` runs the session, and the header says `shared_port = true`; the log of the session that was there first does not. Sending reinforcer commands to a port that another session reads is not affected. A program that does not lock the port, such as a serial monitor, is not noticed. On Windows a serial port opens for one program at a time, whatever the options.
 
 ## Two subjects, one feeder
 
 `--reinforcer-port DEVICE` sends the reinforcer commands to another device than the one the responses come from. Several sessions can name the same feeder, so two subjects can respond on two devices, each on its own schedule, and be fed by one:
 
 ```bash
-operant run --backend serial --port /dev/cu.lever1 --reinforcer-port /dev/cu.feeder \
+operantkit-py run --backend serial --port /dev/cu.lever1 --reinforcer-port /dev/cu.feeder \
     --schedule "VI 30-s" --output subject1.okl --exit-time 1800 &
-operant run --backend serial --port /dev/cu.lever2 --reinforcer-port /dev/cu.feeder \
+operantkit-py run --backend serial --port /dev/cu.lever2 --reinforcer-port /dev/cu.feeder \
     --schedule "FR 10" --output subject2.okl --exit-time 1800 &
 wait
 ```

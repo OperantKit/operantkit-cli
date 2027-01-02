@@ -1,4 +1,4 @@
-"""Tests for ``operant run --backend serial``.
+"""Tests for ``operantkit-py run --backend serial``.
 
 The serial port is replaced by a fake that behaves like a pyserial
 ``Serial`` opened with ``timeout=0``: ``readline`` returns ``bytes`` (an
@@ -196,7 +196,7 @@ def test_serial_requires_a_port(tmp_path: Path, capsys: pytest.CaptureFixture[st
         ]
     )
     assert rc == 2
-    assert capsys.readouterr().err.startswith("operant: error: --backend serial requires --port")
+    assert capsys.readouterr().err.startswith("operantkit-py: error: --backend serial requires --port")
     assert not output.exists()
 
 
@@ -234,7 +234,7 @@ def test_serial_port_open_failure_is_an_input_error(
     output = tmp_path / "x.okl"
     assert main(_serial_argv(output, "--exit-reinforcers", "1")) == 2
     err = capsys.readouterr().err
-    assert err.startswith("operant: error: ")
+    assert err.startswith("operantkit-py: error: ")
     assert "/dev/cu.fake" in err
     assert not output.exists()
 
