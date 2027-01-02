@@ -94,6 +94,10 @@ VI, VR, and VT values are drawn anew on every run unless the expression fixes th
 
 Go/NoGo and respondent conditioning procedures run too. [Trial-based and respondent procedures →](docs/en/trials.md)
 
+## The same log as the Rust command
+
+[operantkit](https://github.com/OperantKit/operantkit) runs the simulated sessions without Python. With the same expression and seeds, `operantkit-py` writes the same log, apart from the lines with the versions of the software. The tests compare them. Real devices, several boxes, and trials are only here.
+
 ## When you outgrow the command
 
 `operantkit-py` joins the packages below. You can use the same parts from your own program.
