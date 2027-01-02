@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from session_recorder import read_log, read_provenance
 
+from operantkit_cli import crash
 from operantkit_cli.cli import main
 
 
@@ -62,3 +63,15 @@ def test_the_trials_of_a_session_can_be_drawn_again(tmp_path: Path, schedule: st
     _run(tmp_path / "b.okl", text, *options)
     bodies = [(tmp_path / n).read_text().split("# ---\n")[1] for n in ("a.okl", "b.okl")]
     assert bodies[0] == bodies[1]
+
+
+def test_the_version_option_gives_the_packages_of_the_bundle(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as exit_:
+        main(["--version"])
+    assert exit_.value.code == 0
+    lines = dict(line.split(" ", 1) for line in capsys.readouterr().out.splitlines())
+    packages = crash.packages()
+    assert lines == {n: "not installed" if v is None else v for n, v in packages.items()}
+    assert lines["operantkit-cli"] == version("operantkit-cli")

@@ -2,7 +2,7 @@
 
 :jp: [日本語版](../ja/options.md)
 
-`operantkit-py` has two subcommands: `run` runs one session, and `run-boxes` runs one per operant box (see [Several boxes at once](run-boxes.md)). For `run`, `--schedule` accepts any [contingency-dsl](https://github.com/OperantKit/contingency-dsl) expression that [contingency-py](https://github.com/OperantKit/contingency-py) can run, for example `"FR 3"`, `"VI 60-s"`, or `"Conc(VI 30-s, VI 60-s, COD=2-s)"` (COD: changeover delay). Give exactly one of `--exit-reinforcers`, `--exit-time` and `--exit-trials`. `python -m operantkit_cli run ...` is the same command.
+`operantkit-py` has two subcommands: `run` runs one session, and `run-boxes` runs one per operant box (see [Several boxes at once](run-boxes.md)). For `run`, `--schedule` accepts any [contingency-dsl](https://github.com/OperantKit/contingency-dsl) expression that [contingency-py](https://github.com/OperantKit/contingency-py) can run, for example `"FR 3"`, `"VI 60-s"`, or `"Conc(VI 30-s, VI 60-s, COD=2-s)"` (COD: changeover delay). Give exactly one of `--exit-reinforcers`, `--exit-time` and `--exit-trials`. `python -m operantkit_cli run ...` is the same command. `operantkit-py --version` prints the version of the command and of each of its packages.
 
 | Flag | Default | Meaning |
 |---|---|---|

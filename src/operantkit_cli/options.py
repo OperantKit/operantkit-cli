@@ -7,6 +7,7 @@ from pathlib import Path
 
 from experiment_io.device import DECISIONS
 
+from . import crash
 from .reinforcer_port import DEFAULT_BAUD
 
 # Step cap used with --exit-reinforcers when --max-steps is not given. The
@@ -37,6 +38,15 @@ class TableRunParser(_RunParser):
         raise ValueError(message)
 
 
+class _Versions(argparse.Action):
+    """Print the version of each package, one on a line, and exit."""
+
+    def __call__(self, parser, namespace, values, option_string=None) -> None:
+        for name, version in crash.packages().items():
+            print(name, "not installed" if version is None else version)
+        parser.exit()
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Construct the top-level argparse parser."""
     parser = argparse.ArgumentParser(
@@ -46,6 +56,12 @@ def build_parser() -> argparse.ArgumentParser:
             "contingency-dsl schedule expression, against a virtual subject "
             "or a device on a serial port."
         ),
+    )
+    parser.add_argument(
+        "--version",
+        action=_Versions,
+        nargs=0,
+        help="Print the versions of this command and of its packages, and exit.",
     )
     sub = parser.add_subparsers(dest="command", required=True, parser_class=_RunParser)
     add_run_arguments(sub.add_parser("run", help="Run a session and write an OKL v1 log."))

@@ -2,7 +2,7 @@
 
 :gb: [English](../en/options.md)
 
-`operantkit-py` のサブコマンドは 2 つです。`run` は 1 つのセッションを、`run-boxes` はオペラント箱ごとに 1 つのセッションを走らせます ([複数の箱を同時に動かす](run-boxes.md)を参照)。`run` の `--schedule` には、[contingency-py](https://github.com/OperantKit/contingency-py) が実行できる [contingency-dsl](https://github.com/OperantKit/contingency-dsl) の式を何でも渡せます (例: `"FR 3"`、`"VI 60-s"`、`"Conc(VI 30-s, VI 60-s, COD=2-s)"`。COD は切り替え遅延)。`--exit-reinforcers`、`--exit-time`、`--exit-trials` のどれか 1 つだけを指定します。`python -m operantkit_cli run ...` も同じコマンドです。
+`operantkit-py` のサブコマンドは 2 つです。`run` は 1 つのセッションを、`run-boxes` はオペラント箱ごとに 1 つのセッションを走らせます ([複数の箱を同時に動かす](run-boxes.md)を参照)。`run` の `--schedule` には、[contingency-py](https://github.com/OperantKit/contingency-py) が実行できる [contingency-dsl](https://github.com/OperantKit/contingency-dsl) の式を何でも渡せます (例: `"FR 3"`、`"VI 60-s"`、`"Conc(VI 30-s, VI 60-s, COD=2-s)"`。COD は切り替え遅延)。`--exit-reinforcers`、`--exit-time`、`--exit-trials` のどれか 1 つだけを指定します。`python -m operantkit_cli run ...` も同じコマンドです。`operantkit-py --version` は、コマンドとその各パッケージの版を出します。
 
 | フラグ | 既定値 | 意味 |
 |---|---|---|

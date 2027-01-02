@@ -35,7 +35,7 @@ CRASH_DIR_ENV = "OPERANTKIT_CRASH_DIR"
 
 ROOT_PACKAGE = "operantkit-cli"
 # Related packages that the declared dependencies do not always reach.
-_EXTRA_PACKAGES = ("operantkit", "operantkit-contingency-core", "operantkit-session-analyzer", "pyserial")
+_EXTRA_PACKAGES = ("operantkit-py", "operantkit-contingency-core", "operantkit-session-analyzer", "pyserial")
 # Files that the running session writes; see ``expect_outputs``.
 _outputs: tuple[Path, ...] = ()
 
@@ -193,7 +193,7 @@ def _bundle(
             "platform": platform.platform(),
             "machine": platform.machine(),
         },
-        "packages": _packages(),
+        "packages": packages(),
         "argv": [hide(arg) for arg in sys.argv],
         "cwd": hide(_cwd()),
         "partial_outputs": _partial_outputs(),
@@ -207,7 +207,7 @@ def _cwd() -> str:
         return ""
 
 
-def _packages() -> dict[str, str | None]:
+def packages() -> dict[str, str | None]:
     """Return the versions of this package, its dependencies and related ones."""
     versions = installed_versions(ROOT_PACKAGE)
     for name in _EXTRA_PACKAGES:
