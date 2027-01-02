@@ -48,11 +48,12 @@ import dataclasses
 import errno
 import functools
 import math
+import secrets
 import sys
 import time
 from collections.abc import Callable, Sequence
 
-from contingency.bridge import from_dsl
+from contingency.bridge import draws_without_seed, from_dsl
 from contingency.bridge.spec import to_spec
 from contingency.errors import ScheduleConfigError
 from contingency.schedules.concurrent import Concurrent
@@ -93,7 +94,7 @@ from experiment_io.hw.backends.virtual import (
     VirtualOperandum,
     VirtualSubject,
 )
-from session_recorder import APPARATUS_CODEBOOK, OklSink
+from session_recorder import APPARATUS_CODEBOOK, OklSink, installed_versions, provenance
 from session_runner import SessionConfig, SessionRunner, tee
 
 from . import boxes, crash, respondent
@@ -160,14 +161,35 @@ _ANNOTATIONS = ExtensionRegistry.build(
 )
 
 
-def _build_schedule(source: str):
+def _build_schedule(source: str, seed: int | None = None):
     """Parse a DSL string and bridge it to a runtime schedule.
 
     Program-level annotations are accepted. ``@algorithm(seed=S)`` seeds
-    the VI / VR / VT schedules so the session is reproducible.
+    the VI / VR / VT schedules so the session is reproducible; ``seed`` is
+    for the values that the text gives no seed for.
     """
     ast = parse(source, extensions=_ANNOTATIONS)
-    return from_dsl(ast)
+    return from_dsl(ast, default_seed=seed)
+
+
+def _draw_schedule_seed(source: str) -> int | None:
+    """Return a new seed when ``source`` leaves values to chance, else ``None``.
+
+    The log keeps it, so the values of the session can be drawn again.
+    """
+    if draws_without_seed(parse(source, extensions=_ANNOTATIONS)):
+        return secrets.randbits(32)
+    return None
+
+
+def _origin(args: argparse.Namespace) -> dict:
+    """Return the header metadata that says what made the log: seeds and versions."""
+    packages = [crash.ROOT_PACKAGE, *(["pyserial"] if args.backend == "serial" else [])]
+    return provenance(
+        installed_versions(*packages),
+        seed=args.seed if args.backend == "virtual" else None,
+        schedule_seed=args.schedule_seed,
+    )
 
 
 def _build_exit(args: argparse.Namespace):
@@ -251,7 +273,9 @@ def _device_schedule(args: argparse.Namespace) -> dict:
             "--decision device requires --exit-reinforcers (the device stops "
             "itself after that many reinforcers); or run it with --decision host"
         )
-    spec = to_spec(parse(args.schedule, extensions=_ANNOTATIONS))
+    spec = to_spec(
+        parse(args.schedule, extensions=_ANNOTATIONS), default_seed=args.schedule_seed
+    )
     if not isinstance(spec, dict):
         raise DeviceUnsupportedError(
             f'schedule "{args.schedule}" cannot run on the device; '
@@ -292,6 +316,7 @@ def _run_device(args: argparse.Namespace, port, until_written: contextlib.ExitSt
                 "device_firmware": str(firmware),
                 "reinforcer_duration_s": args.reinforcer_duration,
                 **_box_metadata(args),
+                **_origin(args),
             },
             codebook=APPARATUS_CODEBOOK,
         )
@@ -537,7 +562,7 @@ def _write_virtual_header(
         subject_id=args.subject,
         clock_type=ManualClock.__name__,
         session_start=start,
-        metadata={"dsl": args.schedule, **metadata, **_box_metadata(args)},
+        metadata={"dsl": args.schedule, **metadata, **_box_metadata(args), **_origin(args)},
         codebook=TRIAL_CODEBOOK,
     )
 
@@ -557,7 +582,6 @@ def run_respondent(args: argparse.Namespace, session: respondent.RespondentSessi
     ):
         if value is not None:
             metadata[key] = value
-    metadata["seed"] = args.seed
     with session_log(args.output, background=False) as sink:
         _write_virtual_header(args, sink, 0.0, metadata)
         respondent.write(session, sink)
@@ -648,7 +672,7 @@ def _run(
         if callable(reset):
             reset()
 
-    metadata = {**metadata, **_box_metadata(args)}
+    metadata = {**metadata, **_box_metadata(args), **_origin(args)}
     start = clock()
     sink.write_header(
         session_name=args.name,
@@ -783,6 +807,7 @@ def _check_run(args: argparse.Namespace) -> tuple:
     Covers everything that can be known without opening a port. A respondent
     procedure gives its planned session and no exit condition.
     """
+    args.schedule_seed = None
     spec = _respondent_spec(args)
     if spec is not None:
         respondent.check_options(args)
@@ -790,7 +815,8 @@ def _check_run(args: argparse.Namespace) -> tuple:
             _check_dry_run(args)
         return respondent.plan(spec, args, args.seed), None
     respondent.refuse_options(args)
-    schedule = _build_schedule(args.schedule)
+    args.schedule_seed = _draw_schedule_seed(args.schedule)
+    schedule = _build_schedule(args.schedule, args.schedule_seed)
     exit_condition = _build_exit(args)
     _check_values(args)
     if args.dry_run:

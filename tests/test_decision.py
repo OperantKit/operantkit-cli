@@ -156,8 +156,8 @@ def test_virtual_sessions_say_the_host_decides(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "schedule",
-    ["Chain(FR3, FI10s)", "Conc(VI30s, VI60s)", "VI30s"],
-    ids=["not-on-device", "concurrent", "random-without-seed"],
+    ["Chain(FR3, FI10s)", "Conc(VI30s, VI60s)"],
+    ids=["not-on-device", "concurrent"],
 )
 def test_device_refuses_before_anything_starts(
     tmp_path: Path, device: dict, capsys: pytest.CaptureFixture[str], schedule: str
@@ -170,6 +170,17 @@ def test_device_refuses_before_anything_starts(
     assert "--decision host" in err
     assert not output.exists()
     assert all(not port.sent("start") for port in device["ports"])
+
+
+@pytest.mark.integration
+def test_the_device_gets_the_seed_that_the_log_keeps(tmp_path: Path, device: dict) -> None:
+    output = tmp_path / "x.okl"
+    main(_argv(output, "VI 0.1-s", "--decision", "device", "--max-duration", "1"))
+    (port,) = device["ports"]
+    (load,) = [c for c in port.commands if c["cmd"] == "load"]
+    seed = load["schedule"]["params"]["seed"]
+    assert isinstance(seed, int)
+    assert read_log(output).meta.metadata["schedule_seed"] == seed
 
 
 @pytest.mark.integration

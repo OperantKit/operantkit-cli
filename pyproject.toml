@@ -32,9 +32,9 @@ classifiers = [
 dependencies = [
     "operantkit-experiment-core>=0.2,<0.3",
     "operantkit-session-runner>=0.1.1,<0.2",
-    "operantkit-session-recorder>=0.2.4,<0.3",
+    "operantkit-session-recorder>=0.2.7,<0.3",
     "operantkit-experiment-io>=0.1.4,<0.2",
-    "operantkit-contingency-py>=0.1.7,<0.2",
+    "operantkit-contingency-py>=0.1.13,<0.2",
     "operantkit-contingency-dsl-py>=0.1.1,<0.2",
 ]
 

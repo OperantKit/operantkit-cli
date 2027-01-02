@@ -44,6 +44,8 @@ operantkit-py run --schedule $'@algorithm("fleshler-hoffman", n=12, seed=42)\nCo
 
 各成分には書いた順に seed 42、43、… が割り当てられます。
 
+式に seed が無いときは、コマンドが 1 つ引いて使い、ヘッダに `schedule_seed` として書きます。同じ式の前に、その数を `@algorithm("fleshler-hoffman", seed=...)` と書けば、同じ値がもう一度出ます。被験体の seed は `seed`、使ったパッケージの版は `version.<パッケージ名>` としてヘッダに入ります。
+
 ## 終了コード
 
 | 終了コード | 意味 |

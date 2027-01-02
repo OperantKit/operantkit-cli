@@ -44,6 +44,8 @@ operantkit-py run --schedule $'@algorithm("fleshler-hoffman", n=12, seed=42)\nCo
 
 The components receive seeds 42, 43, … in the order they are written.
 
+When the expression gives no seed, the command draws one and writes it in the header as `schedule_seed`. Put that number in `@algorithm("fleshler-hoffman", seed=...)` before the same expression to get the same values again. The seed of the subject is in the header as `seed`, and the version of each package that took part as `version.<package>`.
+
 ## Exit status
 
 | Status | Meaning |

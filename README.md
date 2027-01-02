@@ -90,7 +90,7 @@ schedule = "FR 10"                 # this box only
 | Change how fast the simulated subject responds | `--virtual-rate-hz 2` |
 | Let the device decide when to reinforce | `--decision device` |
 
-VI, VR, and VT values are drawn anew on every run unless the expression fixes their seed. [List of options, and how to fix the seed →](docs/en/options.md)
+VI, VR, and VT values are drawn anew on every run unless the expression fixes their seed. The log keeps the seed that was used, so the same values can be drawn again. [List of options, and how to fix the seed →](docs/en/options.md)
 
 Go/NoGo and respondent conditioning procedures run too. [Trial-based and respondent procedures →](docs/en/trials.md)
 

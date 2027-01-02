@@ -23,6 +23,8 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any
 
+from session_recorder import installed_versions
+
 try:
     import pwd
 except ImportError:  # Windows
@@ -31,12 +33,11 @@ except ImportError:  # Windows
 BUNDLE_FORMAT = 1
 CRASH_DIR_ENV = "OPERANTKIT_CRASH_DIR"
 
-_ROOT_PACKAGE = "operantkit-cli"
+ROOT_PACKAGE = "operantkit-cli"
 # Related packages that the declared dependencies do not always reach.
 _EXTRA_PACKAGES = ("operantkit", "operantkit-contingency-core", "operantkit-session-analyzer", "pyserial")
 # Files that the running session writes; see ``expect_outputs``.
 _outputs: tuple[Path, ...] = ()
-_REQUIREMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
 def install() -> None:
@@ -208,31 +209,13 @@ def _cwd() -> str:
 
 def _packages() -> dict[str, str | None]:
     """Return the versions of this package, its dependencies and related ones."""
-    versions: dict[str, str | None] = {}
-    pending = [_ROOT_PACKAGE, *_EXTRA_PACKAGES]
-    while pending:
-        name = re.sub(r"[-_.]+", "-", pending.pop()).lower()
-        if name in versions:
-            continue
+    versions = installed_versions(ROOT_PACKAGE)
+    for name in _EXTRA_PACKAGES:
         try:
-            dist = metadata.distribution(name)
+            versions[name] = metadata.version(name)
         except metadata.PackageNotFoundError:
             versions[name] = None
-            continue
-        versions[name] = dist.version
-        if name not in _EXTRA_PACKAGES:
-            pending.extend(_required_names(dist))
     return dict(sorted(versions.items()))
-
-
-def _required_names(dist: metadata.Distribution) -> list[str]:
-    """Return the names ``dist`` requires, without its optional extras."""
-    matches = (
-        _REQUIREMENT_NAME.match(requirement)
-        for requirement in dist.requires or ()
-        if "extra ==" not in requirement
-    )
-    return [match.group() for match in matches if match]
 
 
 def _save(bundle: dict[str, Any]) -> Path:
